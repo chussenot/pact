@@ -7363,3 +7363,56 @@ fn init_commits_gitattributes_and_leaves_a_clean_tree() {
         ".gitattributes"
     );
 }
+
+/// megablast audit, finding 1: a peer sent `--to-owner-of` to the agent HOLDING
+/// the file, and that agent released and exited without ever reading it. Release
+/// is the last cheap moment to notice, so it says so — on stderr, exit 0, and only
+/// to the addressee: once read, or for a path with no mail, it stays quiet.
+#[test]
+fn releasing_a_path_with_unread_mail_addressed_to_you_says_so() {
+    let tmp = init_repo();
+    assert_ok(&pact(
+        tmp.path(),
+        "holder",
+        &["lease", "acquire", "src/render.rs", "src/quiet.rs"],
+    ));
+    assert_ok(&pact(
+        tmp.path(),
+        "peer",
+        &[
+            "msg",
+            "send",
+            "--to-owner-of",
+            "src/render.rs",
+            "--subject",
+            "bump QUAD_BUDGET",
+            "body",
+        ],
+    ));
+
+    let out = pact(tmp.path(), "holder", &["lease", "release", "src/render.rs"]);
+    assert_ok(&out);
+    let err = stderr_of(&out);
+    assert!(
+        err.contains("unread message") && err.contains("bump QUAD_BUDGET") && err.contains("peer"),
+        "release must surface mail the holder never read: {err}"
+    );
+
+    // A path with no mail, released via --all, stays silent.
+    let out = pact(tmp.path(), "holder", &["lease", "release", "--all"]);
+    assert_ok(&out);
+    assert!(!stderr_of(&out).contains("unread"), "{}", stderr_of(&out));
+
+    // Once read, releasing the path again says nothing.
+    let inbox = pact(tmp.path(), "holder", &["msg", "inbox", "--json"]);
+    let id = json_stdout(&inbox)[0]["id"].as_str().unwrap().to_string();
+    assert_ok(&pact(tmp.path(), "holder", &["msg", "read", &id]));
+    assert_ok(&pact(
+        tmp.path(),
+        "holder",
+        &["lease", "acquire", "src/render.rs"],
+    ));
+    let out = pact(tmp.path(), "holder", &["lease", "release", "src/render.rs"]);
+    assert_ok(&out);
+    assert!(!stderr_of(&out).contains("unread"), "{}", stderr_of(&out));
+}

@@ -804,6 +804,20 @@ about a file, sent to the agent who had just released it — so the moment
 somebody leases that file is exactly the moment the message becomes useful
 again.
 
+**The holder hears it on the way out, too.** In megablast a peer correctly sent
+`--to-owner-of render/mod.rs` to the agent *holding* the file; that agent
+committed, released and exited without reading it, and the under-sized buffer
+the message named shipped until integration caught it independently. So `pact
+lease release` (and `release --all`) checks the same tag, narrowed to messages
+addressed to you that you have not read:
+
+```
+note: you released src/render.rs with 1 unread message(s) about it addressed to you, oldest from peer — "bump QUAD_BUDGET". Read it: `pact msg read pact-msg-…`
+```
+
+It goes to stderr and never changes the exit code: the release already happened,
+and the point is that you read the message before you report yourself finished.
+
 Two supporting changes:
 
 - **`msg send` says who a path resolved to, and how stale they are** — `note:

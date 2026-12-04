@@ -134,6 +134,38 @@ fn check_one_path(result: Result<Vec<msg::Message>>, path: &str, agent: &str) ->
     }
 }
 
+/// Unread messages about `path` addressed to the agent letting it go.
+///
+/// `acquire` surfaces mail on a path to whoever takes it next; nothing surfaced
+/// it to the holder on the way out. In megablast a peer correctly sent
+/// `--to-owner-of render/mod.rs` to the agent holding it, which then committed,
+/// released and exited without reading it — the under-sized buffer the message
+/// named shipped until integration caught it. Release is the last moment that
+/// message is cheap to act on. Advisory only: it never touches the exit code.
+fn unread_on_release(result: Result<Vec<msg::Message>>, path: &str, agent: &str) -> Option<String> {
+    let msgs = match result {
+        Ok(msgs) => msgs,
+        Err(e) => {
+            return Some(format!(
+                "note: could not check for unread messages about {path}: {e:#}"
+            ))
+        }
+    };
+    let waiting: Vec<msg::Message> = msgs
+        .into_iter()
+        .filter(|m| m.to == agent && !m.notice && !m.read_by.iter().any(|r| r == agent))
+        .collect();
+    let first = waiting.first()?;
+    Some(format!(
+        "note: you released {path} with {} unread message(s) about it addressed to you, \
+         oldest from {} — \"{}\". Read it: `pact msg read {}`",
+        waiting.len(),
+        first.from,
+        first.subject.as_deref().unwrap_or("(no subject)"),
+        first.id
+    ))
+}
+
 /// Advisory lines for paths someone else worked on recently.
 ///
 /// A lease says nothing about a path once it is released, so `acquire` on a
@@ -295,6 +327,11 @@ pub(in crate::cli) fn run_lease(
             let agent = identity::resolve_agent(agent_flag)?;
             if all {
                 let released = lease::release_all(&root, &agent)?;
+                for p in &released {
+                    if let Some(note) = unread_on_release(msg::about_path(&root, p), p, &agent) {
+                        output::warn(&note);
+                    }
+                }
                 // The scope, resolved once, so an empty result can say WHERE it looked
                 // (finding 2). "held no leases" is a confident negative that an agent
                 // acts on by exiting — it printed that while `lease ls` showed the
@@ -341,6 +378,10 @@ pub(in crate::cli) fn run_lease(
                                 "warning: force-released {p} — destroyed {who}'s live claim; \
                                  they were not notified (`pact msg send --to {who}`)"
                             ));
+                        }
+                        if let Some(note) = unread_on_release(msg::about_path(&root, p), p, &agent)
+                        {
+                            output::warn(&note);
                         }
                         released.push(Released::from(p.clone(), &outcome));
                     }
