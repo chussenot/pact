@@ -56,7 +56,7 @@ use std::process::{Command, Stdio};
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 
-use crate::{lease, output, repo};
+use crate::{events, lease, output, repo};
 
 /// The reserved key that serializes merges into `into`.
 ///
@@ -102,6 +102,27 @@ pub struct MergeOutcome {
     /// `None` when no `--verify` command was given — which is not the same as
     /// passing, and is why this is a three-state field rather than a bool.
     pub verified: Option<bool>,
+    /// What `branches` carries, plus the bead of each (pact-6di.4): the same
+    /// facts the `merged` row in `.pact/events.jsonl` records.
+    pub merged: Vec<events::MergedBranch>,
+    /// One merge commit per branch that landed; empty when none did.
+    pub merge_commits: Vec<String>,
+    /// `verified`, `landed-on-red`, `unverified`, `reverted`, `revert-failed` or
+    /// `already-up-to-date` — the vocabulary on [`events::Event::verdict`].
+    pub verdict: String,
+    /// Seconds spent in `--verify`, baseline re-run included; absent when none ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verify_secs: Option<f64>,
+}
+
+/// The bead a branch's work was done under: the newest ledger row written from
+/// `branch` that names one (pact-6di.4). `None` when no row does — unknown, never
+/// guessed, so a merged row lists that branch without a bead.
+pub fn bead_of_branch(rows: &[events::Event], branch: &str) -> Option<String> {
+    rows.iter()
+        .rev()
+        .filter(|e| e.branch.as_deref() == Some(branch))
+        .find_map(|e| e.bead.clone())
 }
 
 /// Which failures keep the mutex, and which give it back.
@@ -236,6 +257,8 @@ struct Verified {
     /// recognises. Empty for a failure it could not attribute — which is why
     /// `passed` is carried separately and never inferred from emptiness.
     failures: BTreeSet<String>,
+    /// Wall-clock seconds the command ran.
+    secs: f64,
 }
 
 /// Run the verification command, echoing its output and remembering what failed.
@@ -244,6 +267,7 @@ struct Verified {
 /// compared against the pre-merge base, then printed in full — an agent watching
 /// a long suite still sees everything, just at the end rather than streaming.
 fn run_verify(repo_root: &Path, verify: &str) -> Result<Verified> {
+    let started = std::time::Instant::now();
     let out = Command::new("sh")
         .arg("-c")
         .arg(verify)
@@ -260,6 +284,7 @@ fn run_verify(repo_root: &Path, verify: &str) -> Result<Verified> {
     Ok(Verified {
         passed: out.status.success(),
         failures: failing_tests(&text),
+        secs: started.elapsed().as_secs_f64(),
     })
 }
 
@@ -282,7 +307,8 @@ fn failing_tests(text: &str) -> BTreeSet<String> {
 }
 
 /// Redo a merge that was reverted for somebody else's breakage.
-fn reapply(repo_root: &Path, branches: &[String], into: &str, agent: &str) -> Result<String> {
+fn reapply(repo_root: &Path, branches: &[String], into: &str, agent: &str) -> Result<Vec<String>> {
+    let mut commits = Vec::new();
     // Every branch of the batch, in the order they were given, so the re-applied
     // history is the one the baseline check reverted rather than a subset of it.
     for branch in branches {
@@ -313,8 +339,15 @@ fn reapply(repo_root: &Path, branches: &[String], into: &str, agent: &str) -> Re
             let _ = git(repo_root, &["merge", "--abort"]);
             bail!("could not commit the re-applied merge: {stderr}");
         }
+        commits.push(head(repo_root)?);
     }
-    head(repo_root)
+    Ok(commits)
+}
+
+/// Fold one verification run into the outcome's total, in milliseconds.
+fn add_verify_secs(outcome: &mut MergeOutcome, v: &Verified) {
+    let total = outcome.verify_secs.unwrap_or(0.0) + v.secs;
+    outcome.verify_secs = Some((total * 1000.0).round() / 1000.0);
 }
 
 /// Resolve what the caller named into something `git merge` accepts (pact-3v6).
@@ -433,6 +466,31 @@ pub fn merge(
 
     let key = mutex_key(&into);
     let before = head(repo_root)?;
+    // Read once, before the mutex: a wait for a peer's merge must not be spent
+    // parsing the ledger.
+    let rows = events::numbered(repo_root)
+        .map(|(rows, _)| rows.into_iter().map(|(_, e)| e).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let mut outcome = MergeOutcome {
+        agent: agent.to_string(),
+        merged: branches
+            .iter()
+            .map(|b| events::MergedBranch {
+                branch: b.clone(),
+                bead: bead_of_branch(&rows, b),
+            })
+            .collect(),
+        branches: branches.clone(),
+        into: into.clone(),
+        mutex: key.clone(),
+        merge_commit: None,
+        merge_commits: Vec::new(),
+        already_up_to_date: false,
+        landed_on_red: false,
+        verified: None,
+        verdict: String::new(),
+        verify_secs: None,
+    };
 
     // Contention raises with pact's own exit 2 and its holder/remaining
     // reporting, so a refusal here is indistinguishable from `lease acquire`'s
@@ -446,10 +504,20 @@ pub fn merge(
         Some(format!("merging {} into {into}", branches.join(" "))),
     )?;
 
-    match merge_while_held(repo_root, agent, &branches, &into, verify, &before) {
-        Ok(outcome) => {
-            let mut outcome = outcome;
-            outcome.mutex = key.clone();
+    match merge_while_held(
+        repo_root,
+        agent,
+        &branches,
+        &into,
+        verify,
+        &before,
+        &mut outcome,
+    ) {
+        Ok(()) => {
+            // The row goes in BEFORE the release, so the feed reads acquired,
+            // merged, released — and a waiter woken by the release already finds
+            // what the merge did.
+            record_merged(repo_root, &outcome);
             // Release only on the way out of a GREEN merge. The lease's own
             // release path writes the event and notifies watchers, which since
             // pact-bsf includes telling anyone waiting on this key that it is
@@ -458,11 +526,48 @@ pub fn merge(
             Ok(outcome)
         }
         Err(Failure::Clean(e)) => {
+            // Nothing landed and nothing was reverted: no row, the mutex rows say it.
             let _ = lease::release(repo_root, agent, &key, false);
             Err(e)
         }
-        Err(Failure::HoldingBroken(e)) => Err(e),
+        Err(Failure::HoldingBroken(e)) => {
+            if outcome.verdict.is_empty() {
+                outcome.verdict = "reverted".to_string();
+            }
+            record_merged(repo_root, &outcome);
+            Err(e)
+        }
     }
+}
+
+/// Append the one `merged` row for this invocation (pact-6di.4). `path` is the
+/// mutex key so `pact log` shows the row in the same place as the acquire and
+/// release it explains.
+fn record_merged(repo_root: &Path, o: &MergeOutcome) {
+    let short = |c: &String| c.get(..12).unwrap_or(c).to_string();
+    let mut detail = format!("{}: {} into {}", o.verdict, o.branches.join(" "), o.into);
+    if !o.merge_commits.is_empty() {
+        let commits: Vec<String> = o.merge_commits.iter().map(short).collect();
+        detail.push_str(&format!(" as {}", commits.join(" ")));
+    }
+    if let Some(s) = o.verify_secs {
+        detail.push_str(&format!(" (verify {s}s)"));
+    }
+    events::append(
+        repo_root,
+        &events::Event {
+            at: chrono::Utc::now().to_rfc3339(),
+            agent: o.agent.clone(),
+            kind: "merged".to_string(),
+            path: Some(o.mutex.clone()),
+            detail: Some(detail),
+            merged: Some(o.merged.clone()),
+            merge_commits: Some(o.merge_commits.clone()),
+            verdict: Some(o.verdict.clone()),
+            verify_secs: o.verify_secs,
+            ..Default::default()
+        },
+    );
 }
 
 /// The body that runs with the mutex held. Split out so that every exit from it
@@ -474,18 +579,8 @@ fn merge_while_held(
     into: &str,
     verify: Option<&str>,
     before: &str,
-) -> std::result::Result<MergeOutcome, Failure> {
-    let mut outcome = MergeOutcome {
-        agent: agent.to_string(),
-        branches: branches.to_vec(),
-        into: into.to_string(),
-        mutex: String::new(),
-        merge_commit: None,
-        already_up_to_date: false,
-        landed_on_red: false,
-        verified: None,
-    };
-
+    outcome: &mut MergeOutcome,
+) -> std::result::Result<(), Failure> {
     // Every branch lands BEFORE anything is verified, and that ordering is the
     // whole feature (pact-jat). A pair can be atomically coupled — one adds a
     // struct field, the other constructs that struct in a test — so each verifies
@@ -577,15 +672,18 @@ fn merge_while_held(
         }
         landed_any = true;
         outcome.merge_commit = head(repo_root).ok();
+        outcome.merge_commits.extend(outcome.merge_commit.clone());
     }
 
     if !landed_any {
         outcome.already_up_to_date = true;
-        return Ok(outcome);
+        outcome.verdict = "already-up-to-date".to_string();
+        return Ok(());
     }
 
     let Some(verify) = verify else {
-        return Ok(outcome);
+        outcome.verdict = "unverified".to_string();
+        return Ok(());
     };
 
     let post = match run_verify(repo_root, verify) {
@@ -600,9 +698,11 @@ fn merge_while_held(
         }
     };
 
+    add_verify_secs(outcome, &post);
     if post.passed {
         outcome.verified = Some(true);
-        return Ok(outcome);
+        outcome.verdict = "verified".to_string();
+        return Ok(());
     }
 
     // Red — but is it red because of THIS merge?
@@ -626,6 +726,9 @@ fn merge_while_held(
         Ok((true, _, _)) => run_verify(repo_root, verify).ok(),
         _ => None,
     };
+    if let Some(base) = &baseline {
+        add_verify_secs(outcome, base);
+    }
     restore_coordination_state(saved);
 
     if let Some(base) = &baseline {
@@ -639,10 +742,12 @@ fn merge_while_held(
             // blocking every unrelated change behind somebody else's breakage is
             // the livelock this branch exists to prevent.
             match reapply(repo_root, branches, into, agent) {
-                Ok(commit) => {
-                    outcome.merge_commit = Some(commit);
+                Ok(commits) => {
+                    outcome.merge_commit = commits.last().cloned();
+                    outcome.merge_commits = commits;
                     outcome.verified = Some(false);
                     outcome.landed_on_red = true;
+                    outcome.verdict = "landed-on-red".to_string();
                     output::warn(&format!(
                         "note: {into} was ALREADY failing before this merge, and this merge \
                          added no new failure, so it was landed rather than reverted. \
@@ -651,7 +756,7 @@ fn merge_while_held(
                          already exists for it before filing another.",
                         base.failures.len()
                     ));
-                    return Ok(outcome);
+                    return Ok(());
                 }
                 Err(e) => return Err(Failure::HoldingBroken(e)),
             }
@@ -683,6 +788,13 @@ fn merge_while_held(
         Err(e) => return Err(Failure::HoldingBroken(e)),
     };
     restore_coordination_state(saved);
+    outcome.merge_commits.clear();
+    outcome.verdict = if reset_ok {
+        "reverted"
+    } else {
+        "revert-failed"
+    }
+    .to_string();
     let reverted = if reset_ok {
         format!("the merge was reverted; {into} is back at {before}.")
     } else {

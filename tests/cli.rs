@@ -7073,12 +7073,229 @@ fn json_shape_of_merge() {
             "merge_commit",
             "already_up_to_date",
             "verified",
+            "merged",
+            "merge_commits",
+            "verdict",
         ],
     );
     // `branches` is an ARRAY even for one branch — invisible in a key comparison,
     // and precisely what a `jq -r .branch` consumer would trip over.
     assert!(v["branches"].is_array(), "{v}");
     assert_eq!(v["branches"][0], "feature");
+}
+
+// ------------------------------------------- the `merged` row (pact-6di.4)
+
+/// A real repo on `master` with two branches each adding one file. `feature-a`'s
+/// worker leaves ledger rows naming `pact-aaa`; `feature-b`'s names no bead.
+fn merge_fixture() -> TempDir {
+    let repo = init_repo();
+    std::fs::remove_dir_all(repo.path().join(".git")).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(repo.path())
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "git {args:?}: {}", stderr_of(&out));
+    };
+    git(&["init", "-q", "-b", "master"]);
+    git(&["config", "user.email", "a@b.c"]);
+    git(&["config", "user.name", "t"]);
+    std::fs::write(repo.path().join("base.txt"), "base\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "base"]);
+    for name in ["feature-a", "feature-b"] {
+        git(&["checkout", "-q", "-b", name, "master"]);
+        std::fs::write(repo.path().join(format!("{name}.txt")), "x\n").unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", name]);
+    }
+    git(&["checkout", "-q", "master"]);
+    std::fs::create_dir_all(repo.path().join(".pact")).unwrap();
+    std::fs::write(
+        repo.path().join(".pact/events.jsonl"),
+        concat!(
+            r#"{"at":"2026-12-01T10:00:00+00:00","agent":"w1","kind":"acquired","path":"feature-a.txt","ttl_secs":60,"branch":"feature-a","bead":"pact-aaa"}"#,
+            "\n",
+            r#"{"at":"2026-12-01T10:01:00+00:00","agent":"w1","kind":"released","path":"feature-a.txt","ttl_secs":60,"branch":"feature-a","bead":"pact-aaa"}"#,
+            "\n",
+        ),
+    )
+    .unwrap();
+    repo
+}
+
+fn merged_rows(repo: &Path) -> Vec<serde_json::Value> {
+    events(repo)
+        .into_iter()
+        .filter(|e| e["kind"] == "merged")
+        .collect()
+}
+
+#[test]
+fn a_verified_batch_merge_appends_one_merged_row_with_each_beads_and_the_verify_time() {
+    let repo = merge_fixture();
+    let out = pact(
+        repo.path(),
+        "merger",
+        &[
+            "merge",
+            "feature-a",
+            "feature-b",
+            "--verify",
+            "sleep 0.2",
+            "--json",
+        ],
+    );
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let rows = merged_rows(repo.path());
+    assert_eq!(rows.len(), 1, "one row per invocation: {rows:?}");
+    let row = &rows[0];
+    assert_eq!(row["verdict"], "verified");
+    assert_eq!(row["path"], ".pact/internal/merge-to-master");
+    assert_eq!(row["merged"][0]["branch"], "feature-a");
+    assert_eq!(row["merged"][0]["bead"], "pact-aaa");
+    assert_eq!(row["merged"][1]["branch"], "feature-b");
+    assert!(
+        row["merged"][1].get("bead").is_none(),
+        "no known bead is listed without one, never guessed: {row}"
+    );
+    assert_eq!(row["merge_commits"].as_array().unwrap().len(), 2, "{row}");
+    assert!(row["verify_secs"].as_f64().unwrap() >= 0.2, "{row}");
+
+    // `--json` carries the same facts.
+    let v = json_stdout(&out);
+    assert_eq!(v["verdict"], "verified");
+    assert_eq!(v["merged"], row["merged"]);
+    assert_eq!(v["merge_commits"], row["merge_commits"]);
+    assert_eq!(v["verify_secs"], row["verify_secs"]);
+
+    // Between the acquire and the release it explains, and on one `pact log` line.
+    let kinds: Vec<String> = events(repo.path())
+        .iter()
+        .filter(|e| e["path"] == ".pact/internal/merge-to-master")
+        .map(|e| e["kind"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(kinds, ["acquired", "merged", "released"]);
+    let log = stdout_of(&pact(repo.path(), "merger", &["log"]));
+    let line = log.lines().find(|l| l.contains(" merged ")).expect(&log);
+    assert!(line.contains("verified"), "{line}");
+}
+
+#[test]
+fn merged_rows_record_unverified_up_to_date_and_landed_on_red() {
+    let repo = merge_fixture();
+    // No --verify: unverified, and no duration to invent.
+    let out = pact(repo.path(), "merger", &["merge", "feature-a"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    // The same branch again: already in.
+    let out = pact(repo.path(), "merger", &["merge", "feature-a"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    // A base that already fails the same way: landed on red, not reverted.
+    let red = "echo 'test t::x ... FAILED'; exit 1";
+    let out = pact(
+        repo.path(),
+        "merger",
+        &["merge", "feature-b", "--verify", red],
+    );
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let rows = merged_rows(repo.path());
+    let verdicts: Vec<&str> = rows
+        .iter()
+        .map(|r| r["verdict"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        verdicts,
+        ["unverified", "already-up-to-date", "landed-on-red"]
+    );
+    assert!(rows[0].get("verify_secs").is_none(), "{}", rows[0]);
+    assert!(rows[1]["merge_commits"].as_array().unwrap().is_empty());
+    assert!(rows[2]["verify_secs"].is_number(), "{}", rows[2]);
+}
+
+#[test]
+fn a_reverted_merge_records_reverted_and_keeps_the_mutex() {
+    let repo = merge_fixture();
+    let out = pact(
+        repo.path(),
+        "merger",
+        &["merge", "feature-a", "--verify", "exit 1"],
+    );
+    assert!(!out.status.success());
+    let rows = merged_rows(repo.path());
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["verdict"], "reverted");
+    assert!(rows[0]["merge_commits"].as_array().unwrap().is_empty());
+    assert!(rows[0]["verify_secs"].is_number(), "{}", rows[0]);
+    let held = events(repo.path())
+        .iter()
+        .any(|e| e["kind"] == "released" && e["path"] == ".pact/internal/merge-to-master");
+    assert!(!held, "the mutex must be kept after a revert");
+}
+
+/// The row is new vocabulary in a log every older reader also reads. Every audit
+/// check must give the same verdict on the log with and without it, and
+/// `chain-integrity` in particular must still verify the line.
+#[test]
+fn every_audit_check_tolerates_a_merged_row() {
+    let repo = merge_fixture();
+    let out = pact(
+        repo.path(),
+        "merger",
+        &["merge", "feature-a", "--verify", "true"],
+    );
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let with = std::fs::read_to_string(repo.path().join(".pact/events.jsonl")).unwrap();
+    assert!(with.contains(r#""kind":"merged""#));
+
+    let without = repo.path().join("without");
+    std::fs::create_dir_all(without.join(".git")).unwrap();
+    std::fs::create_dir_all(without.join(".pact")).unwrap();
+    let stripped: String = with
+        .lines()
+        .filter(|l| !l.contains(r#""kind":"merged""#))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(without.join(".pact/events.jsonl"), stripped).unwrap();
+
+    let chain = pact(
+        repo.path(),
+        "auditor",
+        &["audit", "--check", "chain-integrity"],
+    );
+    assert_eq!(
+        chain.status.code(),
+        Some(0),
+        "{}{}",
+        stdout_of(&chain),
+        stderr_of(&chain)
+    );
+    let summary = pact(repo.path(), "auditor", &["audit", "--json"]);
+    assert!(summary.status.success(), "{}", stderr_of(&summary));
+    for check in [
+        "double-win",
+        "stale-holds",
+        "merge-divergence",
+        "claim-lease-divergence",
+        "retry-storm",
+        "silent-contention",
+        "gate-order",
+    ] {
+        let a = pact(
+            repo.path(),
+            "auditor",
+            &["audit", "--check", check, "--json"],
+        );
+        let b = pact(&without, "auditor", &["audit", "--check", check, "--json"]);
+        assert_eq!(
+            a.status.code(),
+            b.status.code(),
+            "{check} changed its verdict on a merged row:\n{}\nvs\n{}",
+            stdout_of(&a),
+            stdout_of(&b)
+        );
+    }
 }
 
 // ------------------------------------------- the attribution chain (pact-c3y)

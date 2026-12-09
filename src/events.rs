@@ -46,6 +46,14 @@ const KEEP_LINES: usize = 4000;
 /// absence of a byte.
 pub const CHAIN_GENESIS: &str = "genesis";
 
+/// One branch of a `merged` row, with the bead its ledger rows name when any do.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MergedBranch {
+    pub branch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bead: Option<String>,
+}
+
 /// One lease-lifecycle event. `kind` is one of the strings emitted by
 /// `lease.rs`: `"acquired"`, `"renewed"`, `"released"`, `"stolen"`,
 /// `"displaced"`, `"force-released"`, `"expired"`, `"restored"`, `"refused"`.
@@ -337,6 +345,29 @@ pub struct Event {
     /// topology expectation, or an operator's sentence about the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_value: Option<String>,
+    /// `kind: "merged"` only — the branches one `pact merge` invocation was asked
+    /// to land, each with the bead its ledger rows name (pact-6di.4).
+    ///
+    /// One row per invocation, not per branch, so a batch is one fact. A branch
+    /// whose ledger rows name no bead is listed without one: absent means
+    /// unknown, never guessed. The row's `path` is the merge mutex key, so
+    /// `pact log` shows it beside the acquire and release it explains.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged: Option<Vec<MergedBranch>>,
+    /// `kind: "merged"` only — the merge commit of each branch that landed, in
+    /// order. Empty when nothing landed (already up to date, or reverted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_commits: Option<Vec<String>>,
+    /// `kind: "merged"` only — what the merge did: `verified`, `landed-on-red`
+    /// (the base was already failing and the merge added nothing), `unverified`
+    /// (no `--verify`), `reverted` (verify failed, merge undone, mutex kept),
+    /// `revert-failed`, or `already-up-to-date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<String>,
+    /// `kind: "merged"` only — seconds spent in the `--verify` command(s),
+    /// baseline re-run included. Absent when none ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verify_secs: Option<f64>,
     /// The git branch this event was written from — the ref shortname, never a
     /// path (pact-c3y).
     ///

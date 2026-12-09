@@ -68,6 +68,23 @@ run there was anything to relate.
 One thing it cannot distinguish: a log written before the `refused` kind existed also
 reads as zero refusals. `pact_version` on the events is how to tell.
 
+## The `merged` row
+
+`pact merge` appends one `merged` row per invocation, between the `acquired` and
+`released` rows of the merge mutex it explains: which branches it was asked to land
+(each with the bead its ledger rows name, or none when they name none), the merge
+commits, the verdict, and the seconds spent in `--verify`, baseline re-run included.
+The verdicts are `verified`, `landed-on-red` (the base was already failing and the
+merge added nothing), `unverified` (no `--verify`), `reverted` (verification failed,
+the merge was undone and the mutex kept), `revert-failed` and `already-up-to-date`.
+A merge that fails before landing anything writes no row. `pact merge --json` carries
+the same fields. Every check reads past the row: a kind it does not know is counted in
+the summary and otherwise ignored.
+
+```json
+{"at":"2026-12-09T09:14:02+00:00","agent":"c-4","kind":"merged","path":".pact/internal/merge-to-master","detail":"verified: wt/a wt/b into master as 3f2a9c1d0e4b 7a8b9c0d1e2f (verify 41.2s)","merged":[{"branch":"wt/a","bead":"pact-aaa"},{"branch":"wt/b"}],"merge_commits":["3f2a9c1d0e4b…","7a8b9c0d1e2f…"],"verdict":"verified","verify_secs":41.2}
+```
+
 ## The checks
 
 ### `--check double-win`
