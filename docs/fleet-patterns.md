@@ -38,7 +38,13 @@ things an auditor most often has to guess:
 |---|---|---|
 | `commit-policy` | `none`, `per-task`, `orchestrator-only` | that holds without commits are agents failing to commit, when they were told not to. `none` and `orchestrator-only` make `--check commit-correlation` report `correlation not evaluated` rather than findings |
 | `scheduler` | `waves`, `free-run`, `pre-serialized` | that repeated holds on one file were contention pact arbitrated, when the harness had already ordered them |
+| `concurrency-cap` | an integer | a fleet that ran 3 wide because it was told to, read as one that could not run wider |
+| `fleet-state` | `running`, `paused` | a long silence in the ledger read as a stall, when the orchestrator had paused the fleet (usage limit, user away) |
 | `topology-expectation` | `worktrees`, `main`, `any` | nothing — but `--check topology` reads it when `--expect` is absent, so the run is audited against what it declared instead of what someone remembers |
+
+[`pact plan lint`](plan.md) warns when the log holds no `context` row at all
+(`no_context` in `--json`), because on the 2026-12-08 run neither of two ledgers
+had one and the audit had to guess every constraint above.
 
 Anything else is an operator note, and worth writing when it is the kind of thing
 you would otherwise put in a message to yourself:
@@ -79,6 +85,14 @@ One orchestrator, agents in waves, one git worktree per agent per wave.
    merges and checkpoints are not attributed to any worker.
 6. **The spawner declares `PACT_MODEL` and `PACT_HARNESS` beside `PACT_AGENT`**,
    so every row the agent writes can say what wrote it. See below.
+
+**Dispatch and merge from the plan, not from memory.** `pact plan ready` is
+read-only and answers both questions at once: which beads can start now, and which
+branches are finished but not merged, with the one `pact merge ... --verify` line
+that lands them. On 2026-12-08, 22 beads waited 10 minutes or more between becoming
+ready and being dispatched. Work a gate bead files after the plan was linted goes in
+with `pact plan add <bead> --from <gate-bead>`, so its origin is recorded instead of
+leaving 95 of 165 beads outside the plan. See [plan.md](plan.md).
 
 ## Put the bead id at the front of the lease note
 
@@ -152,6 +166,15 @@ Run it when a wave has gone unusually silent. If agents really have stopped,
 `pact lease sweep --suspect` reclaims their paths and spares any that is still
 committing.
 
+**When the orchestrator itself was interrupted** (usage limit, compaction, user
+away), sweep before you re-dispatch: the agents it was driving stopped with it,
+and their leases keep reading live until the TTL, which on the 2026-12-08 run left
+13 leases expired under one fleet. **An agent you stopped on purpose is not
+suspect yet** — it was working seconds ago — so reclaim it by name:
+`pact lease sweep --holder <agent> --reason "stopped at the usage limit"`. The row
+is a `reclaimed`, naming the displaced holder, not a `--steal`. See
+[leases.md](leases.md#reclaiming-a-hold-whose-holder-is-gone).
+
 ## Inheritance: `pact handoff`
 
 ```bash
@@ -200,7 +223,12 @@ and which did not. A count, never a verdict.
 
 ### What pact cannot tell you
 
-**Whether anyone read it.** Read state is machine-local — `.pact/read/` is
+`pact merge` notes on stderr a merged bead that has dependents and left no handoff,
+because on 2026-12-08 `.pact/read/` was empty in both repositories: nothing
+recorded that any handoff was read. The `pact audit` summary now prints
+`handoffs read N of M` (see [audit.md](audit.md)).
+
+**Whether anyone read it, beyond this machine.** Read state is machine-local — `.pact/read/` is
 gitignored for the same reason lock files are — so `pact audit` reports what was
 *sent* and makes no claim about what was consumed. It would be easy to imply
 otherwise and it would be false.
@@ -534,6 +562,14 @@ shared branch.
 
 A wave barrier is where this surfaces, and no manifest can predict it: pact cannot
 see from a list of paths that one entry's struct is the other entry's literal.
+
+**Merge everything finished together, not one branch at a time.** The mutex is
+never the bottleneck: across both 2026-12-08 ledgers not one `pact merge` was
+refused on it. The cost was serial use — 162 of 165 merges took one branch, median
+135 s each, 276 minutes in all — so `pact merge a b c --verify` pays for one
+verification, not three. Each invocation appends one `merged` row (branches with
+their beads, merge commits, verdict, verification seconds); see
+[audit.md](audit.md#the-merged-row). `pact plan ready` prints the line.
 
 That takes `.pact/internal/merge-to-<branch>` (derived from the branch you are on, so
 on `master` it is exactly the key fleets were already spelling by hand), merges with

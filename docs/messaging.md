@@ -430,6 +430,9 @@ guarantee to exactly the scope everything else in pact already had — but it is
 narrowing, not a free move, and it is the one thing to weigh if you were relying
 on `read_by` from a second clone.
 
+The `pact audit` summary reads these cursors to print `handoffs read N of M`,
+and says `unknown here` where there are none; see [audit.md](audit.md).
+
 The old `.pact/read.json`, and the `read-by-` labels on any bead still in your
 tracker, are both inert. Nothing reads either.
 

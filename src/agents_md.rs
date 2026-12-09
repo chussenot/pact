@@ -125,6 +125,10 @@ this protocol whenever you touch shared files or hand off work to others.
   from `--check topology`, not from holding leases. And read the handoffs for the
   beads your skeleton serves (`pact msg thread bead:<id>`) before you write it:
   they are addressed to a bead, not to you, so no inbox will hand them over.
+  Before the first spawn, record the run's constraints with `pact context set`;
+  after an interruption, `pact lease sweep` before you re-dispatch (`--holder
+  <agent>` for one you stopped); and merge finished branches together —
+  `pact plan ready` lists them.
 - **Ownership, and its one carve-out, stated together**: lease every file you
   edit that another agent might also touch, and release it when done. The
   single exception is a file that is yours alone by assignment (your own
