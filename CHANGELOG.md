@@ -10,6 +10,38 @@ reasoning a commit subject cannot.
 [conventional commits]: https://www.conventionalcommits.org/
 
 - - -
+## 0.18.0 - 2026-12-09
+#### Features
+- (**audit**) report how many handoffs were read - (52a714e) - Clement Hussenot
+- (**lease**) sweep --holder reclaims a stopped agent's leases - (952214a) - Clement Hussenot
+- (**lease**) warn on release about unread mail addressed to the holder - (73dcc4d) - Clement Hussenot
+- (**merge**) say when a merged bead with dependents left no handoff - (6d3274d) - Clement Hussenot
+- (**merge**) append one merged row saying what the merge did - (72f94a6) - Clement Hussenot
+- (**plan**) plan ready lists what can start and what is unmerged - (76a1e56) - Clement Hussenot
+- (**plan**) plan add records where late work came from - (63f2b96) - Clement Hussenot
+- (**plan**) warn when a passing lint finds no context row in the log - (4d34452) - Clement Hussenot
+#### Bug Fixes
+- (**cli**) point handoff help at the audit summary line, not a check that does not exist - (6d8cfcc) - Clement Hussenot
+- (**plan**) a lease on another branch no longer hides a finished branch in plan ready - (335af26) - Clement Hussenot
+#### Documentation
+- (**fleet**) put the orchestrator habits where the orchestrator reads them - (bd4e6ff) - Clement Hussenot
+#### Build system
+- (**mise**) pin bd 1.3.4, the version that reads this repo's database - (2bd0c29) - Clement Hussenot
+#### Miscellaneous Chores
+- (**deps**) bump Swatinem/rust-cache - (c3ae82c) - dependabot[bot]
+- (**mise**) install recount in every session, pinned like bd - (ac259d4) - Claude, *Claude Opus 5.5*
+- (**pact**) commit the coordination logs of the fleet-retro run - (3ba7b68) - Clement Hussenot
+- (**pact**) sync the coordination protocol block - (5919777) - Clement Hussenot
+- (**pact**) checkpoint the lease log after the wt.toml commit - (ad88359) - Claude, *Claude Fable 5.1*
+- (**pact**) checkpoint the lease log after the wt.toml probes - (f525dbc) - Claude, *Claude Fable 5.1*
+- (**pact**) checkpoint the lease log after the recount install - (312f1a7) - Claude, *Claude Opus 5.5*
+- (**worktrunk**) commit the project config the study recommends, with what running it changed - (970c995) - Claude, *Claude Fable 5.1*
+- Update the mise file - (98dc85c) - Clement Hussenot
+- Add the events - (294b8e7) - Clement Hussenot
+- Add worktrunk - (9d095f3) - Clement Hussenot
+
+- - -
+
 ## 0.17.0 - 2026-10-27
 #### Features
 - (**doctor**) warn when a linked worktree carries copied coordination state - (66f1604) - Claude, *Claude Sonnet 5.5*
