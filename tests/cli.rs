@@ -7962,3 +7962,74 @@ fn plan_ready_is_honest_about_what_it_cannot_know_and_writes_nothing() {
         .unwrap()
         .contains("merge state unknown"));
 }
+
+/// pact-6di.10: a merged bead with dependents and no handoff is named on stderr
+/// and in `--json`; the exit code is untouched, and a handoff silences it.
+#[test]
+fn merge_says_when_a_merged_bead_with_dependents_left_no_handoff() {
+    let repo = merge_fixture();
+    std::fs::write(
+        repo.path().join(".pact/plan.jsonl"),
+        "{\"id\":\"pact-aaa\",\"wave\":0,\"files\":[\"a.rs\"],\"depends_on\":[]}\n\
+         {\"id\":\"pact-bbb\",\"wave\":1,\"files\":[\"b.rs\"],\"depends_on\":[\"pact-aaa\"]}\n",
+    )
+    .unwrap();
+    assert_ok(&pact(
+        repo.path(),
+        "planner",
+        &["plan", "lint", ".pact/plan.jsonl"],
+    ));
+    let out = pact(
+        repo.path(),
+        "merger",
+        &["merge", "feature-a", "--verify", "true", "--json"],
+    );
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let err = stderr_of(&out);
+    assert!(
+        err.contains("pact-aaa has dependents (pact-bbb) and no handoff"),
+        "{err}"
+    );
+    assert!(err.contains("pact handoff pact-aaa"), "{err}");
+    let v = json_stdout(&out);
+    assert_eq!(v["handoff_missing"][0]["bead"], "pact-aaa", "{v}");
+    assert_eq!(v["handoff_missing"][0]["dependents"][0], "pact-bbb", "{v}");
+
+    // With a handoff on record the same merge is silent.
+    let repo = merge_fixture();
+    std::fs::write(
+        repo.path().join(".pact/plan.jsonl"),
+        "{\"id\":\"pact-aaa\",\"wave\":0,\"files\":[\"a.rs\"],\"depends_on\":[]}\n\
+         {\"id\":\"pact-bbb\",\"wave\":1,\"files\":[\"b.rs\"],\"depends_on\":[\"pact-aaa\"]}\n",
+    )
+    .unwrap();
+    assert_ok(&pact(
+        repo.path(),
+        "planner",
+        &["plan", "lint", ".pact/plan.jsonl"],
+    ));
+    assert_ok(&pact(
+        repo.path(),
+        "w1",
+        &[
+            "handoff",
+            "pact-aaa",
+            "--confidence",
+            "low",
+            "--findings",
+            "x",
+        ],
+    ));
+    let out = pact(
+        repo.path(),
+        "merger",
+        &["merge", "feature-a", "--verify", "true", "--json"],
+    );
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert!(
+        !stderr_of(&out).contains("no handoff"),
+        "{}",
+        stderr_of(&out)
+    );
+    assert!(json_stdout(&out).get("handoff_missing").is_none());
+}

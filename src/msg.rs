@@ -548,6 +548,16 @@ pub fn post_to_thread(
     Ok(record)
 }
 
+/// The beads that have posted at least one handoff. The one test for "left a
+/// handoff", shared by `pact audit` and `pact merge`.
+pub fn handed_off_beads(repo_root: &Path) -> std::collections::BTreeSet<String> {
+    all_records(repo_root)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|r| r.handoff_from)
+        .collect()
+}
+
 /// Every stored record, oldest first.
 ///
 /// Records rather than [`Message`]s, for the reason [`thread_records`] gives: a

@@ -154,11 +154,7 @@ fn handoff_coverage(repo_root: &std::path::Path) -> Option<HandoffCoverage> {
     let snapshot = crate::plan::snapshot(repo_root)?;
     // The structured field, not the subject line: `handoff_from` exists precisely
     // so this arithmetic does not depend on a sentence anybody could reword.
-    let sent: BTreeSet<String> = crate::msg::all_records(repo_root)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|r| r.handoff_from)
-        .collect();
+    let sent = crate::msg::handed_off_beads(repo_root);
     let with_dependents: Vec<String> = snapshot
         .edges
         .keys()

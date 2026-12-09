@@ -105,6 +105,10 @@ pub struct MergeOutcome {
     /// What `branches` carries, plus the bead of each (pact-6di.4): the same
     /// facts the `merged` row in `.pact/events.jsonl` records.
     pub merged: Vec<events::MergedBranch>,
+    /// Merged beads the plan gives dependents and whose thread holds no handoff
+    /// (pact-6di.10). Advisory only; empty (and absent) when there is nothing to say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handoff_missing: Vec<HandoffGap>,
     /// One merge commit per branch that landed; empty when none did.
     pub merge_commits: Vec<String>,
     /// `verified`, `landed-on-red`, `unverified`, `reverted`, `revert-failed` or
@@ -113,6 +117,52 @@ pub struct MergeOutcome {
     /// Seconds spent in `--verify`, baseline re-run included; absent when none ran.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verify_secs: Option<f64>,
+}
+
+/// A merged bead with dependents that nobody has handed findings to.
+#[derive(Debug, Clone, Serialize)]
+pub struct HandoffGap {
+    pub bead: String,
+    pub dependents: Vec<String>,
+}
+
+/// The beads this merge landed that the plan gives dependents and that left no
+/// handoff. Empty without a plan, without beads, or when nothing landed.
+fn handoff_gaps(repo_root: &Path, o: &MergeOutcome) -> Vec<HandoffGap> {
+    if o.already_up_to_date || o.merge_commits.is_empty() {
+        return Vec::new();
+    }
+    let Some(plan) = crate::plan::snapshot(repo_root) else {
+        return Vec::new();
+    };
+    let sent = crate::msg::handed_off_beads(repo_root);
+    let mut seen = BTreeSet::new();
+    o.merged
+        .iter()
+        .filter_map(|m| m.bead.as_deref())
+        .filter(|b| !sent.contains(*b) && seen.insert(*b))
+        .filter_map(|b| {
+            let dependents: Vec<String> =
+                plan.dependents(b).into_iter().map(String::from).collect();
+            (!dependents.is_empty()).then(|| HandoffGap {
+                bead: b.to_string(),
+                dependents,
+            })
+        })
+        .collect()
+}
+
+/// Say so, on stderr, when a merged bead has dependents and left no handoff.
+pub fn warn_if_no_handoff(o: &MergeOutcome) {
+    for g in &o.handoff_missing {
+        output::warn(&format!(
+            "note: {} has dependents ({}) and no handoff — `pact handoff {} --confidence \
+             high|medium|low --findings \"...\"`",
+            g.bead,
+            g.dependents.join(", "),
+            g.bead
+        ));
+    }
 }
 
 /// The bead a branch's work was done under: the newest ledger row written from
@@ -485,6 +535,7 @@ pub fn merge(
         mutex: key.clone(),
         merge_commit: None,
         merge_commits: Vec::new(),
+        handoff_missing: Vec::new(),
         already_up_to_date: false,
         landed_on_red: false,
         verified: None,
@@ -518,6 +569,7 @@ pub fn merge(
             // merged, released — and a waiter woken by the release already finds
             // what the merge did.
             record_merged(repo_root, &outcome);
+            outcome.handoff_missing = handoff_gaps(repo_root, &outcome);
             // Release only on the way out of a GREEN merge. The lease's own
             // release path writes the event and notifies watchers, which since
             // pact-bsf includes telling anyone waiting on this key that it is

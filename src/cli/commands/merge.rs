@@ -31,5 +31,6 @@ pub(in crate::cli) fn run_merge(
     let outcome = merge::merge(&root, &agent, branches, verify, ttl, allow_dirty)?;
     output::emit(json, &outcome, merge::describe);
     merge::warn_if_unproven(&outcome);
+    merge::warn_if_no_handoff(&outcome);
     Ok(())
 }
