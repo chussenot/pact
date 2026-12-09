@@ -1189,9 +1189,14 @@ Audit can only see what was kept. A repository that has not re-run `pact init`
 since that change still has no history to analyse, and `pact doctor`'s **event
 log survives a clone** check is where that gets noticed.
 
-**Conflicts.** The log records what *happened*, not what was refused. An exit-2
-conflict writes no event, so audit cannot tell you how often agents blocked each
-other. `.pact/waits/` exists for that and is telemetry, not history.
+**How long a refused agent waited.** A denied acquire does write a `refused` row,
+naming the holder and how long its lease had left, so audit can count how often
+agents blocked each other — `--check retry-storm` reads exactly those rows. What
+no row states is the wait that followed: the log has the refusal and, later, an
+acquire, and nothing that says they belong together. `.pact/waits/` holds that
+while it is happening and is telemetry, not history. Ledgers written before
+refusals were logged have no such rows at all, and there a missing refusal means
+"not recorded", never "no contention".
 
 **Anything about intent.** A stale hold might be an agent that crashed or one
 doing genuinely long work badly. Audit reports the shape; the reason needs a

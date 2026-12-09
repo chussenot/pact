@@ -1,13 +1,16 @@
 ---
 title: Architecture decisions — adaptive agent fleet engineering
-description: Fourteen proposed architecture decisions for evolving pact and recount, each as a short record — context, decision, rationale, cost, and what would reverse it.
+description: Nineteen architecture decisions for evolving pact and recount, each as a short record — context, decision, rationale, cost, and what would reverse it.
 audience: contributors
 ---
 
 # Architecture decisions
 
 The decisions behind [the study](../adaptive-agent-fleet-engineering.md),
-section 16. Each is **proposed**: none is accepted until a maintainer says so.
+section 16. None is accepted until a maintainer says so. Two statuses are used:
+**Proposed** — a direction the study recommends; **Recommended** — one of the
+questions the 2026-12-11 revision was asked to resolve, with options weighed
+and one chosen. **Revised** marks a record the revision changed.
 The format is the same for all — what forces the decision, what is decided,
 why, what it costs, and what evidence would reverse it.
 
@@ -23,10 +26,15 @@ why, what it costs, and what evidence would reverse it.
 | D8 | Schemas evolve additively, with absence as a value | Proposed |
 | D9 | Instrumentation is a by-product, gated by the benchmark budget | Proposed |
 | D10 | Metrics are never shown to agents and never rank them | Proposed |
-| D11 | The task lifecycle stays in the tracker; pact records three facts about it | Proposed |
-| D12 | Events get a durable id | Proposed |
+| D11 | The task lifecycle stays in the tracker; pact records dispatch | Revised |
+| D12 | Events get a durable, content-derived id (decision D) | Recommended |
 | D13 | Recorded causes go in the ledger; inferred causes never do | Proposed |
 | D14 | A recommendation becomes a default only at validation level 4 | Proposed |
+| D15 | No `closed` event; the tracker's export is the close (decision A) | Recommended |
+| D16 | `pact plan next` is a read-only ranking (decision B) | Recommended |
+| D17 | No `pact verify`; the `merged` row is the verification record (decision C) | Recommended |
+| D18 | Git history is optional evidence for recount (decision E) | Recommended |
+| D19 | The plan snapshot keeps no file lists | Recommended |
 
 ## D1 — pact stays a coordination runtime
 
@@ -214,14 +222,15 @@ carries validated instructions, never a metric or a threshold to hit.
 **Reversal.** None foreseen. Model comparison is a legitimate question and is
 answered per task class by Experiment-style comparisons, not by a leaderboard.
 
-## D11 — The task lifecycle stays in the tracker; pact records three facts
+## D11 — The task lifecycle stays in the tracker; pact records dispatch
 
 **Context.** The brief asks for explicit task state transitions. pact has no
 tasks.
 
-**Decision.** `bd` remains the tracker. pact records dispatch (`dispatched`),
-close (`closed`) and verification (`verified`), and recount derives the state
-machine from those plus the existing rows.
+**Decision.** `bd` remains the tracker. pact records one new fact about a
+task, its dispatch (`dispatched`, Phase 2). Close comes from the tracker
+(D15); verification and integration come from the existing `merged` row
+(D17). recount derives the state machine from those.
 
 **Rationale.** pact removed its runtime dependency on bd in 0.9.0 after bd's
 CLI semantics broke it (`src/msg.rs`). Duplicating the tracker's states in the
@@ -229,25 +238,59 @@ ledger would create two sources of truth for one fact — the reason
 `src/events.rs` gives for not logging messages there.
 
 **Cost.** recount's task states are derived, so they are only as good as the
-plan snapshot and the three rows.
+plan snapshot, the tracker export and the `merged` rows.
 
-**Reversal.** A fleet that uses no tracker at all. Then the plan snapshot plus
-these rows is already enough.
+**Reversal.** A fleet that uses no tracker at all. Then a close has no source
+and an explicit `pact` command for it becomes worth its ceremony.
 
-## D12 — Events get a durable id
+*Revised 2026-12-11: an earlier version had pact write `closed` and `verified`
+rows.*
 
-**Context.** Rows are referenced by line number; the file is rewritten past
-5000 lines.
+## D12 — Events get a durable, content-derived id
 
-**Decision.** Add `id`, computed with the chain hash and covered by it.
+**Existing behaviour.** A row is referenced by its line number
+(`events::jsonl::read`: "The line number **is** the record id"), and
+annotations store line numbers in `covers_lines`. Past `MAX_LINES` (5000) an
+append rewrites the file keeping the last `KEEP_LINES` (4000), so every number
+shifts. `chain_hash` exists and is an FNV-1a 64 over the previous chain point
+and the row's JSON.
 
-**Rationale.** A causal edge needs two stable ends. Line numbers are also what
-annotations use (`covers_lines`), so the same instability already touches an
-existing feature.
+**Options.**
 
-**Cost.** Sixteen bytes per row and one hash.
+| Option | For | Against |
+|---|---|---|
+| Content-derived hash | Deterministic; no dependency; reproducible by any reader from the row; reuses `chain_hash_of` | Not time-sortable; identical rows collide by construction |
+| UUIDv7 | Time-sortable; standard | Needs a random source: a crate, or a `/dev/urandom` read on the lease hot path. Ordering duplicates `at` |
+| ULID | Same, shorter | Same |
+| Line number plus file generation | No hashing | Breaks across clones and union merges, which is the problem being solved |
 
-**Reversal.** None.
+**Decision.** 16 hex characters, FNV-1a 64 over the row's canonical JSON with
+`id` and `chain_hash` cleared. Stamped at append after `stamp_context`, stored
+in the row, covered by the chain hash, never recomputed or backfilled.
+
+**Identity is not integrity.** The chain hash depends on the neighbouring
+line and answers whether the file was altered. The id depends on the row alone
+and answers which row this is. They are computed by the same function for
+different purposes and neither replaces the other.
+
+**Consequences for pact.** One hash and 23 bytes per row; no new dependency;
+a benchmark gate. `pact audit` can recompute an id as a cheap per-row
+consistency check. Annotations can later address ids.
+
+**Consequences for recount.** `--event-id` beside `--event-line`. For rows
+without an id — every row written before the change — the line number stays
+the reference and the output says it is positional.
+
+**Migration.** Additive. An older pact ignores the field; a newer one reads
+old rows as id-less. No backfill: rewriting history to add ids would break
+every existing chain hash.
+
+**Tests.** Two rows differing in one field get different ids; the id survives
+a forced trim; a tampered row fails both the id recomputation and the chain;
+an old ledger parses with every id absent; the bench budget holds.
+
+**Reversal.** A measured collision, or a need to order rows without reading
+`at`.
 
 ## D13 — Recorded causes go in the ledger; inferred causes never do
 
@@ -280,3 +323,207 @@ drawn from a correct log). Only a comparison across runs separates them.
 
 **Reversal.** None; the thresholds inside level 4 (runs per arm, guardrails)
 are tunable.
+
+## D15 — No `closed` event; the tracker's export is the close
+
+**Existing behaviour.** `pact handoff <bead>` posts findings to the thread of
+each dependent bead and writes no ledger row. For a bead without dependents
+it sends nothing and exits 0 (`src/cli/commands/handoff.rs`). It does not
+close anything, and its own doc comment calls it optional: "It never blocks,
+never gates a close". A close is `bd close`, which pact never runs; pact reads
+it afterwards from `.beads/interactions.jsonl` (`beads::closed_at`, the last
+`status → closed` change per issue). recount 0.3.0 reads none of that: it
+takes the first handoff as the close, else the last release
+(`recount/src/friction/plan.rs`).
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| 1. `pact handoff` always writes `closed` | Committed, in the ledger, tracker-independent | Records a handoff under a close's name; wrong whenever the agent hands off early, late, or not at all |
+| 2. pact observes the export and writes a row | One place to read | pact would need a process to notice, or would write history on someone else's command; a second copy of a fact the tracker owns |
+| 3. pact records the handoff; recount derives the close from the tracker | No new write; each fact has one source | recount gains an optional reader; no close where the export is absent |
+| 4. An explicit `pact close` | Unambiguous | A second close command beside `bd close`; ceremony that would be skipped |
+
+**Decision.** Option 3. Five facts, five sources: agent departure (`left`,
+Phase 2), handoff (the message), close (the tracker export), verification and
+integration (the `merged` row). No row named `closed` exists.
+
+**Consequences for pact.** None in code. The protocol text already separates
+closing from handing off.
+
+**Consequences for recount.** An optional, tolerant reader of
+`.beads/interactions.jsonl`. `closed_from` becomes `bead-closed`, `handoff` or
+`last-release`, the last two labelled estimates; the handoff time gets its own
+field.
+
+**Migration.** None. Where the export is absent — bd's audit trail off, or no
+tracker — recount behaves as today and says the close is estimated.
+
+**Tests.** Phase 0 task R6.
+
+**Reversal.** Fleets that run with no tracker and need closes: then option 4.
+
+## D16 — `pact plan next` is a read-only ranking
+
+**Existing behaviour.** `pact plan ready` (`plan::ready`) already lists beads
+whose dependencies have all landed, with `ready_since` and `ready_secs`, and
+branches finished but not merged. It is read-only. Nothing ranks the list
+beyond its sort order, and `src/plan.rs` says the module lints a plan and
+does not make one.
+
+**Options.** A read-only recommendation; a deterministic ordering of ready
+beads; a generator of dispatch suggestions; a command that dispatches. The
+first two are the same command. The third names agents, which pact cannot
+know. The fourth needs a process that outlives the invocation.
+
+**Decision.** `pact plan next [--manifest <file>] [--limit N] [--json]`: the
+ready set of `plan ready`, ordered by stated deterministic rules, each line
+carrying its reasons. It creates no task, changes no assignment, spawns
+nothing, writes nothing, bypasses no dependency and overrides no lease.
+
+| | |
+|---|---|
+| Reads | `.pact/plan.json`; the ledger (`merged`, `dispatched`, `context`); live leases through `lease::peek`; optionally a manifest for declared files |
+| Order | Longest remaining dependent chain first; then oldest ready; then id |
+| Bounded by | `policy.concurrency-cap`, when set, minus attempts in flight |
+| Never offered | A bead with an unlanded dependency; a bead already dispatched and not ended |
+
+Each candidate, as `--json` prints it:
+
+| Field | Content |
+|---|---|
+| `bead`, `rank` | The candidate and its position |
+| `ready_since`, `ready_secs` | From `plan::ready` |
+| `blocked_by` | Empty for a candidate; listed for near-ready beads under `--all` |
+| `held` | Declared files currently leased, with holder and remaining time; only with `--manifest` |
+| `reasons` | The rules that placed it, as strings: `critical-path: 4 dependents downstream`, `ready 31m` |
+| `missing` | What could not be evaluated: `no manifest: file overlap unknown`, `no dispatched rows: in-flight count estimated from leases` |
+
+There is no estimated coordination cost and no confidence score in the first
+version: no validated evidence exists to compute either, and a number without
+one would be read as one.
+
+**How an orchestrator uses it.** Call it when a slot frees up; take the first
+candidate with an empty `held`; spawn the agent; record it with `pact plan
+dispatch`. The orchestrator may ignore the order, and what it did instead is
+visible in the `dispatched` rows.
+
+**Consequences for recount.** None beyond reading `dispatched` and `policy.*`.
+
+**Tests.** Ranking as a pure function of snapshot and ledger, table-driven;
+the invariant "a question must not mutate" — it creates no `.pact/` and
+sweeps no lease.
+
+**Reversal.** None foreseen for the read-only property.
+
+## D17 — No `pact verify`; the `merged` row is the verification record
+
+**Existing behaviour.** `pact merge <branch>... --verify '<cmd>'`
+(`src/merge.rs`) takes the merge mutex, merges, and runs the command with
+`sh -c` on the merged tree. If it passes, the verdict is `verified`. If it
+fails, pact resets to the pre-merge commit and runs the command again as a
+baseline: a merge that added no failing test to an already-failing branch is
+re-applied and recorded as `landed-on-red`; otherwise it is `reverted` (or
+`revert-failed`) and the mutex is kept. Without `--verify` the verdict is
+`unverified`. One `merged` row records the verdict, `verify_secs` (baseline
+included), the branches with their beads, and the merge commits. A merge that
+lands nothing writes no row. The command itself and the resulting commit are
+not recorded.
+
+**Four things called verification.**
+
+| Kind | Recorded today | Position |
+|---|---|---|
+| A command passed | Yes, at integration, in `merged` | Keep; add provenance |
+| A task meets its acceptance criteria | No | Not modelled. A gate bead is the nearest thing, and it is measured, not enforced |
+| An integration is safe | Partly: "added no new failure", by test name | That is what the baseline comparison claims and no more |
+| The result is complete | No | Not derivable |
+
+**Options.** (1) Add `pact verify -- <cmd>` writing a `verified` row.
+(2) Extend the `merged` row. (3) Derive pre-merge checks from transcripts.
+
+**Decision.** 2 and 3. No new command: it would run a command and record the
+result, which is what `pact merge --verify` is, and as a voluntary step it
+would go the way of lease renewal — one in 153 events. The `merged` row gains
+`verify_command` (program name only) and `head`, so a verification states
+what was verified (the named branches at that commit), by what, for which
+beads, with what result, when. recount reads test runs before the merge from
+the transcript and labels them as observed in the transcript.
+
+**Wording rule.** A verdict of `verified` means the command exited zero.
+Neither tool says the work is correct.
+
+**Consequences for pact.** Two optional fields in Phase 2. **For recount.**
+Phase 0 tasks R2 and R3.
+
+**Reversal.** A harness with no readable transcript, in a fleet where
+pre-merge results matter to an experiment.
+
+## D18 — Git history is optional evidence for recount
+
+**Existing behaviour.** recount already runs git, for worktree discovery only
+(`recount/src/worktree.rs`, `recount/src/cmd/sessions.rs`). pact reads
+history narrowly in `src/git_history.rs` for `commit-correlation`. Commits
+carry a `Pact-Agent` trailer when agents follow the protocol.
+
+**What git can and cannot say.**
+
+| Situation | Effect |
+|---|---|
+| Uncommitted work | Invisible |
+| Amend, rebase | Hashes change; a `head` recorded in the ledger may no longer exist. Match on trailer, path and time, never on hash alone |
+| Cherry-pick | One change appears twice |
+| Merge commits | Touch everything they merge; excluded |
+| Squash merge | Per-agent trailers are lost |
+| One commit, several agents' files | Attributed to the trailer's agent only |
+| No trailer | Unattributed, not guessed |
+
+**Decision.** From Phase 1, recount may read `git log --no-merges
+--name-only` with trailers, bounded to a run's time window, when a repository
+is given and git is present. It reports file overlap and concurrent overlap
+as facts and re-touches as rework *candidates*; it never reports rework. With
+no git, a shallow clone or pruned branches, the git-backed lines are `null`
+with a note and every other part of the report is unchanged.
+
+**Consequences for pact.** None. **For recount.** One module, no dependency
+(a subprocess it already uses), the two-second budget as a gate.
+
+**Tests.** A fixture repository built by script: two agents on one file in
+sequence, in parallel, an amended commit, a commit without a trailer, no git
+at all.
+
+**Reversal.** If candidates prove to be noise when read by a human in
+Experiment E.
+
+## D19 — The plan snapshot keeps no file lists
+
+**Existing behaviour.** A manifest entry has `files`; `pact plan lint` checks
+them for intra-wave overlap and hot files. The snapshot `.pact/plan.json`
+holds `at`, `edges`, `waves`, `gates` and `additions` — the struct's comment
+says files are "still absent and still the linter's business", a test is
+named `the_snapshot_records_waves_and_gates_but_not_files`, and `docs/plan.md`
+says the same. Consumers of the snapshot: `pact handoff`, `plan ready`,
+`plan add`, `pact merge` (handoff gaps), `--check gate-order`, and recount.
+None needs files.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| 1. Keep the snapshot minimal | Nothing changes; documentation stays true | A dispatch-time overlap check needs another source |
+| 2. Add file paths | One artifact | Commits a plan's *intent* as if it were evidence; reverses a stated choice; declared files are often wrong |
+| 3. Derive overlap from leases and git | Uses what happened | After the fact only |
+| 4. A separate optional artifact | Explicit | It already exists: the manifest |
+
+**Decision.** 1, with 3 for analysis and 4 for the one online use. After a
+run, recount measures overlap from what was leased and committed. At dispatch
+time, `pact plan next --manifest <file>` reads the manifest it is handed and
+the live leases and persists neither. The earlier proposal of a `declared`
+field on `acquired` rows is withdrawn with the file lists it needed.
+
+**Consequences.** No schema change in either tool. Policy P5 works only when
+the orchestrator passes the manifest, and says so when it does not.
+
+**Reversal.** An analysis that needs intended-versus-actual footprint and
+cannot get the manifest. None is planned.

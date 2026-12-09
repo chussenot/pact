@@ -1,6 +1,6 @@
 ---
 title: Event model — adaptive agent fleet engineering
-description: The proposed event envelope, the six new ledger rows, the fields added to existing rows, the structured handoff, and the migration rules, each checked against pact 0.18.0's Event struct.
+description: The proposed event envelope, the four new ledger rows, the fields added to existing rows, the structured handoff, and the migration rules, each checked against pact 0.18.0's Event struct.
 audience: contributors
 ---
 
@@ -8,7 +8,13 @@ audience: contributors
 
 The reference for [the study](../adaptive-agent-fleet-engineering.md), section
 8. The study argues *why*; this page is *what*, field by field. Everything here
-is **proposed** unless a row says **exists**.
+is **proposed** unless a row says **exists**. None of it is implemented in
+Phase 0, which changes recount only
+([phase-0-implementation-spec.md](phase-0-implementation-spec.md)); the rows
+and fields below are Phase 2.
+
+Revised 2026-12-11: the `closed` and `verified` rows and the `declared` field
+are withdrawn, and the `id` format is decided.
 
 Baseline: `Event` in `src/events.rs` and `Record` in `src/msg.rs`, pact 0.18.0.
 
@@ -38,7 +44,7 @@ Fields common to every row. Flat, as today.
 | `at` | exists | RFC 3339 | clock | When the row was written |
 | `agent` | exists | string | `PACT_AGENT` / `--agent` | Who ran the command. On `expired` and `displaced`, the holder whose claim ended |
 | `kind` | exists | string | call site | Event type |
-| `id` | **new** | string, 16 hex | hash of the row's canonical JSON (without `id` and `chain_hash`) plus a per-process nonce | Durable reference to this row. Replaces line numbers as the way to point at an event |
+| `id` | **new** | string, 16 hex | FNV-1a 64 of the row's canonical JSON with `id` and `chain_hash` cleared | Durable reference to this row. Replaces line numbers as the way to point at an event |
 | `run` | **new** | string | `PACT_RUN` | The workflow this row belongs to. Declared by the spawner |
 | `attempt` | **new** | integer ≥ 1 | `PACT_ATTEMPT` | Which try at `bead` this is |
 | `cause` | **new** | string | call site, when known | `id` of the event that made this one happen |
@@ -56,13 +62,22 @@ Not added, with the reason in the study: `schema_version`, `fleet_id`,
 
 ### `id`
 
-- Computed where `chain_hash` is, from bytes already serialized.
-- Covered by the chain hash, so it cannot be altered without breaking the
-  chain.
-- Sixteen hex characters: at 5000 rows the collision probability is negligible,
-  and the id stays short enough to type.
-- Open decision: a content hash (deterministic, no new dependency) or a
-  time-sortable random id. This page assumes the former.
+- **Content-derived**: the same FNV-1a 64 `events::chain_hash_of` uses, over
+  the row alone. Deterministic, no dependency, no random source on the lease
+  hot path.
+- **Stamped once, stored, never recomputed.** Computed after `stamp_context`
+  and before the chain hash, which therefore covers it. A trim copies lines,
+  so the id survives it; a line number does not.
+- **Identity, not integrity.** `chain_hash` binds a row to its predecessor and
+  changes if the neighbourhood does. `id` names the row wherever it sits —
+  after a trim, in another clone, in a ledger merged by union.
+- **Uniqueness** rests on `at` (nanoseconds) and `agent` being in the hashed
+  bytes: two rows with one id are one statement. Collision by accident at
+  5000 rows is of the order of 10⁻¹².
+- **Older rows get none.** They are referenced by line number, and a reader
+  says the reference is positional.
+- UUIDv7 and ULID were considered and rejected: both need randomness, and the
+  ordering they offer is already in `at`.
 
 ### `run` and `attempt`
 
@@ -72,6 +87,12 @@ spawner knows them, the agent cannot discover them, and pact will not guess.
 ```bash
 export PACT_AGENT=worker-07 PACT_MODEL=sonnet-5 PACT_RUN=2026-12-10-auth PACT_ATTEMPT=1
 ```
+
+A **run** is one execution of one plan by one fleet in one repository; the
+value is opaque and matches `[A-Za-z0-9._-]{1,64}`. An **attempt** is one
+dispatch of one agent at one bead: a renewal, a resumed session or a
+re-acquire after a wait is the same attempt; a different agent, or a new
+dispatch after the previous holds ended without a landing, is the next one.
 
 An orchestrator that also runs `pact context set run 2026-12-10-auth` gives a
 reader the same fact once, for rows written by agents that declared nothing.
@@ -141,27 +162,16 @@ mark a message read, and that must stay true.
 | Already represented? | No |
 | recount | `mail-after-exit` and `notice-after-exit` move from STRONG to CONFIRMED where a `left` precedes the send |
 
-### `closed`
+### Withdrawn: `closed` and `verified`
 
-| | |
-|---|---|
-| Producer | `pact handoff <bead>`, always |
-| Required | `bead` |
-| Optional | `confidence`, `dependents` (count), `handed_to` (list of bead ids) |
-| Semantics | "This bead's work is finished, in its author's judgment." When there are dependents the handoff messages are still posted; when there are none, today's "no handoff sent" message stays and the row is still written |
-| Already represented? | For beads with dependents, as a message. For leaf beads, not at all |
-| recount | `BeadRow::closed` is recorded for every bead; `closed_from` gains the value `closed-row` |
+Neither row is proposed any more.
 
-### `verified`
-
-| | |
-|---|---|
-| Producer | `pact verify [--bead <id>] -- <command>` |
-| Required | `verdict` (`pass` or `fail`), `verify_secs` (both exist as fields) |
-| Optional | `bead`, `head`, `exit_code`, `command_shape` (the program name only, never arguments — the rule `docs/telemetry.md` applies to `pact.beads.exec`) |
-| Semantics | "This command was run at this commit and this is how it ended." Says nothing about whether the command is a good oracle |
-| Already represented? | Only inside `merged` |
-| recount | First-pass verification rate; verification failures as anchors for attribution |
+| Fact | Recorded where | Why no new row |
+|---|---|---|
+| The bead was closed | `.beads/interactions.jsonl`, a `status → closed` change, read by `beads::closed_at` | `pact handoff` is optional and independent of `bd close`; a row written by it would be a handoff mislabelled as a close |
+| Findings were handed on | The message store, `kind: "handoff"`, `handoff_from` | Exists |
+| A command passed at integration | The `merged` row: `verdict`, `verify_secs` | Exists; a `pact verify` command would repeat `pact merge --verify` |
+| A command passed before the merge | The agent's transcript | recount reads tool calls and results; pact does not sit on that path |
 
 ## Fields added to existing rows
 
@@ -170,7 +180,8 @@ mark a message read, and that must stay true.
 | `expired` | `expired_at` | RFC 3339 | last acquire or renew `at` + `ttl_secs` | The row's own `at` is the sweep time, possibly hours later |
 | `refused` | `holder_bead` | string | the holder's lock, where the note is | Joins a wait to a task dependency |
 | `merged` | `conflicts` | integer | `git merge` result | Integration friction beyond pass/fail |
-| `acquired` | `declared` | bool | whether the path is in the bead's plan `files` | Planned vs actual footprint, without recount reading the manifest |
+| `merged` | `verify_command` | string | the program name of the `--verify` command, never its arguments (the rule `docs/telemetry.md` applies to `pact.beads.exec`) | A verification should say what ran |
+| `merged` | `head` | string | the target branch's commit after the merge | A verification should say at which commit |
 
 ## Structured handoff
 
@@ -201,7 +212,7 @@ No new kind. `context` rows with reserved key prefixes:
 | `policy.dispatch-max` | duration | `plan next`, `doctor` |
 | `policy.merge-lag-max` | duration | `plan ready` |
 | `policy.retry-max` | integer | `plan next` |
-| `fleet-state` | `running`, `paused`, `done` | exists in the starter vocabulary; recount should stop counting a declared pause as dispatch delay |
+| `fleet-state` | `running`, `paused` | exists in the starter vocabulary; recount should stop counting a declared pause as dispatch delay |
 
 `concurrency-cap` already exists in `docs/fleet-patterns.md` as a descriptive
 key. `policy.concurrency-cap` is the same number, promoted to something a
@@ -217,6 +228,8 @@ command reads.
 | `progress.reported` | Derived: commits under held paths, activity touches, verification results |
 | `task.created` | `.pact/plan.json` and its `additions` |
 | `task.blocked` / `.unblocked` | `refused` and `waited` |
+| `task.completed` | The tracker: `.beads/interactions.jsonl` |
+| `verification.completed` / `.failed` | The `merged` row |
 | `task.failed` / `.cancelled` | Derived by recount from the absence of a landing `merged` row |
 | `dependency.resolved` / `.blocked` | Derived, as `plan::ready` does |
 | `message.delivered` | An append to a shared file is the delivery |
@@ -241,7 +254,7 @@ recount's analyses actually key on:
 
 `task` is pact's `bead`; `resource` is pact's `path`; `session` is
 `harness_session`. Kinds outside a small core (`acquired`, `released`,
-`refused`, `waited`, `dispatched`, `closed`, `verified`, `merged`, `read`,
+`refused`, `waited`, `dispatched`, `merged`, `read`,
 `left`) are carried through and ignored by detectors that do not know them.
 
 A runtime converts its own log to this with a script; recount gains one
@@ -250,13 +263,14 @@ reader, not one connector per runtime. That is the same choice
 
 ## Migration
 
-| Step | pact | recount |
-|---|---|---|
-| 1 | Stamp `id`, `run`, `attempt` | Read them; keep `--event-line`, add `--event-id` |
-| 2 | Write `read`, `left`, `closed`, `waited`; add `expired_at`, `holder_bead` | Prefer a recorded row; fall back to today's inference when absent; say which in the finding |
-| 3 | `pact plan dispatch`, `pact verify` | Read `dispatched`, `verified` |
-| 4 | `cause` on the six row kinds above | Use recorded edges before inferred ones |
-| 5 | Structured handoff flags | Report field presence |
+| Step | Phase | pact | recount |
+|---|---|---|---|
+| 0 | 0 | Nothing | Read and use what 0.18 already writes; the line number stays the row reference |
+| 1 | 2 | Stamp `id`, `run`, `attempt` | Read them; keep `--event-line`, add `--event-id` |
+| 2 | 2 | Write `read`, `left`, `waited`; add `expired_at`, `holder_bead`, `verify_command`, `head` on `merged` | Prefer a recorded row; fall back to today's inference when absent; say which in the finding |
+| 3 | 2 | `pact plan dispatch` | Read `dispatched` |
+| 4 | 2 | `cause` on the row kinds above | Use recorded edges before inferred ones |
+| 5 | 2 | Structured handoff flags | Report field presence |
 
 At every step a ledger written by an older pact stays fully readable, and
 `pact audit` reports how many rows predate each field, in the style of

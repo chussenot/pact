@@ -16,7 +16,7 @@ it to transcripts and reports friction with evidence and confidence; a human
 reads the report and changes pact, the protocol block, or the fleet recipe.
 What is missing is not an analytics platform or a scheduler. It is five small
 things: **identifiers** that make events joinable without inference (an event
-id, a run, an attempt), **six ledger rows** that turn recount's current
+id, a run, an attempt), **four ledger rows** that turn recount's current
 inferences into measurements, a **derived execution graph** inside recount, a
 set of **advisory, deterministic policies** on top of `pact plan ready`, and a
 **validation ladder** that decides when a recommendation is allowed to become a
@@ -24,8 +24,14 @@ default. pact stays a daemon-less coordinator. recount stays offline and
 store-less. JSONL stays the source of truth.
 
 Study date: 2026-12-10. Code inspected: pact **0.18.0** (`351d0a6`) and recount
-**0.3.0** (`8b0dca1`). Neither default branch carries commits past its latest
+**0.3.0** (`8b0dca1`). Neither default branch carries code past its latest
 tag, so "released" and "current" are the same thing throughout.
+
+**Revised 2026-12-11** after a second inspection of both repositories. Five
+open questions were decided and three proposals withdrawn: there is no
+`closed` row, no `verified` row and no `pact verify` command, and the plan
+snapshot gains no file lists. The first milestone changes recount only. See
+[phase-0-implementation-spec.md](adaptive-agent-fleet-engineering/phase-0-implementation-spec.md).
 
 ## How to read this document
 
@@ -51,6 +57,7 @@ Supporting documents, each with one job:
 - [metrics-catalog.md](adaptive-agent-fleet-engineering/metrics-catalog.md) — every metric, formula and limit
 - [research-review.md](adaptive-agent-fleet-engineering/research-review.md) — paper by paper, with what was and was not verified
 - [implementation-roadmap.md](adaptive-agent-fleet-engineering/implementation-roadmap.md) — phases, changes, tests, definitions of done
+- [phase-0-implementation-spec.md](adaptive-agent-fleet-engineering/phase-0-implementation-spec.md) — the first milestone, task by task
 
 ## 1. Executive summary
 
@@ -334,10 +341,10 @@ with both ends; "inferable" means one step is a judgment.
 
 | | |
 |---|---|
-| Observable | A bead's close (when a handoff exists), its merge verdict |
+| Observable | A bead's close (from the tracker's export, where it is committed), its handoff, its merge verdict |
 | Inferable | A bead reopened or re-dispatched; a close followed by more commits on the same paths |
 | Not inferable | **Whether the work is correct.** A passing verify command proves that command passed |
-| Missing | `closed` and `verified` rows; an attempt counter |
+| Missing | An attempt counter; the verify command and resulting commit on the `merged` row; recount reading any of the above |
 | Owner | both |
 
 ### The measurement boundary, stated once
@@ -415,7 +422,7 @@ same join the first one built.
 
 ### 6.2 Coordination intelligence — pact
 
-**[Proposed]** pact records six facts it currently leaves to inference and
+**[Proposed]** pact records four facts it currently leaves to inference and
 stamps three identifiers. All are optional fields or new `kind` strings; an
 older reader ignores them (`Event` is `serde(default)` throughout, and `kind`
 is deliberately a `String`).
@@ -491,7 +498,7 @@ erDiagram
 | Message / handoff | `msg::Record` | `id` | unchanged |
 | Worktree | `Event::worktree` | Name, never a path | unchanged |
 | Commit / file change | git, `Pact-Agent` trailer, `Event::head` | SHA | unchanged; recount starts reading it |
-| Verification | `merged.verdict` | Row | `verified` row |
+| Verification | `merged.verdict` | Row | unchanged; `verify_command` and `head` added to the row |
 | Failure | A `Finding`, or a failed tool result, failed verification, reverted merge | — | Graph node with evidence |
 | Recovery | `reclaimed`, a later successful attempt | — | Edge `recovers` |
 | Outcome | — | — | Derived per task: `verified-merged`, `merged-unverified`, `closed-unmerged`, `abandoned`, `open` |
@@ -572,7 +579,7 @@ stamped from the environment.
 
 ### Vocabulary: what is new, what exists, what is derived
 
-The suggested vocabulary has 43 events. pact needs **six new kinds**.
+The suggested vocabulary has 43 events. pact needs **four new kinds**.
 
 ```mermaid
 flowchart LR
@@ -607,7 +614,7 @@ flowchart LR
 |---|---|---|
 | Run lifecycle | `run.started`, `run.completed` | **Context rows.** `pact context set run <id>` and the existing `fleet-state` key. No new kind |
 | Agent lifecycle | `agent.started`, `agent.completed`, `agent.failed` | `dispatched` (new) and `left` (new). **`agent.failed` is not recordable by the agent that failed**; it is derived from a hold that expired or was reclaimed with no `left` |
-| Task lifecycle | `task.created`, `.assigned`, `.started`, `.blocked`, `.unblocked`, `.completed`, `.failed`, `.cancelled` | created = plan snapshot or `plan add`; assigned = `dispatched`; started = first row with the bead; blocked/unblocked = `refused` / `waited`; completed = `closed`; failed and cancelled are **derived** (no merge, or a reverted one) |
+| Task lifecycle | `task.created`, `.assigned`, `.started`, `.blocked`, `.unblocked`, `.completed`, `.failed`, `.cancelled` | created = plan snapshot or `plan add`; assigned = `dispatched`; started = first row with the bead; blocked/unblocked = `refused` / `waited`; completed = the tracker's close, read from `.beads/interactions.jsonl`; failed and cancelled are **derived** (no merge, or a reverted one) |
 | Dependencies | `dependency.resolved`, `dependency.blocked` | **Derived.** Exactly what `plan::ready` computes from `merged` rows |
 | Leases | `lease.acquired`, `lease.released` | Exist |
 | Messages | `message.sent`, `.delivered`, `.read` | sent exists; delivered is meaningless in a shared file store (a message is delivered when it is appended); `read` is new |
@@ -616,11 +623,11 @@ flowchart LR
 | Progress | `progress.reported` | **Not a voluntary event.** Derived from commits under held paths, `activity` touches, verification results. See §12 |
 | Context | `context.compacted` | Transcript only |
 | Files | `file.changed` | git, plus `content_hash` at acquire and release |
-| Verification | `verification.started`, `.completed`, `.failed` | One row, `verified`, with a verdict and a duration. A start row buys nothing a duration does not |
+| Verification | `verification.started`, `.completed`, `.failed` | **The `merged` row.** It already carries a verdict and a duration; two provenance fields are added. No separate row and no `pact verify` command (decision C) |
 | Retry / recovery | `retry.scheduled`, `.started`, `recovery.started`, `.completed` | `dispatched` with `attempt > 1`; `reclaimed` exists. No scheduler exists to emit "scheduled" |
 | Integration | `integration.started`, `.completed`, `.failed` | `merged` exists, with six verdicts and `verify_secs`. Add `conflicts` (a count) to it |
 
-### The six new rows
+### The four new rows
 
 | Kind | Written by | When | Turns which inference into a measurement |
 |---|---|---|---|
@@ -628,18 +635,33 @@ flowchart LR
 | `waited` | `pact lease acquire --wait`, at the end of the wait | By-product | Lease wait duration without pairing rows; committed, unlike `.pact/waits/` |
 | `read` | `pact msg read` / `pact msg thread` | By-product | Read latency on every repository; handoff acceptance |
 | `left` | `pact lease release --all` | By-product | Every `*-after-exit` finding |
-| `closed` | `pact handoff`, **always**, even with no dependents | By-product of a step agents already run | A bead's close, for leaf beads too |
-| `verified` | `pact verify [--bead <id>] -- <cmd>` | Explicit | Verification outside a merge; a failing check before a close |
 
-Four of the six cost the agent nothing: they ride on commands already in the
-protocol. That is deliberate (§1, point 5). Three of them — `read`, `left`,
-`closed` — are the additions `recount/docs/friction.md` ("What pact would need
-to record") already asked for.
+Three of the four cost the agent nothing: they ride on commands already in the
+protocol. That is deliberate (§1, point 5). `read` and `left` are additions
+`recount/docs/friction.md` ("What pact would need to record") already asked
+for.
 
-Two field additions complete it: `expired_at` on `expired` rows (the same
-document's third request) and `holder_bead` on `refused` rows, stamped from the
-lock that already composes the refusal prose, so a wait can be joined to a task
-dependency.
+**Two rows an earlier draft proposed are withdrawn.**
+
+- **`closed`.** `pact handoff` is not a close: it is optional, sends nothing
+  for a bead without dependents, and is independent of `bd close`
+  (`src/cli/commands/handoff.rs`). A row written by it would have recorded a
+  handoff under a close's name. The close is the tracker's fact; pact already
+  reads it (`beads::closed_at`) and recount should read the same export.
+  Agent finished, findings handed on, task closed, command passed and work
+  integrated are five facts with five sources
+  ([phase-0-implementation-spec.md](adaptive-agent-fleet-engineering/phase-0-implementation-spec.md)).
+- **`verified`, and `pact verify`.** `pact merge --verify` already runs a
+  command under the merge mutex and records the outcome. A second command
+  doing the same thing elsewhere would be the same operation twice, and as an
+  explicit step it would be skipped. What an agent ran in its own worktree
+  before merging is in its transcript, where recount reads it.
+
+Field additions complete it: `expired_at` on `expired` rows (the same
+document's third request); `holder_bead` on `refused` rows, stamped from the
+lock that already composes the refusal prose, so a wait can be joined to a
+task dependency; and `verify_command` and `head` on `merged` rows, so a
+verification says what ran and at which commit.
 
 ### Structured handoff
 
@@ -713,9 +735,9 @@ The catalog, with formulas and limits for each of 44 metrics, is in
 | Coordination | Coordination overhead ratio | `(wait + merge-queue + dispatch-delay) / run agent-time` | Mixed; reported with its parts |
 | Coordination | Message effectiveness | `count(message followed by a qualifying recipient state change) / count(message with a recorded read)` | Proxy; §10 |
 | Execution | Tool failure rate | `failed_calls / calls_with_result` | Measured |
-| Execution | Rework rate | `lines changed again within the run by a later attempt / lines changed` | Estimated from git |
-| Quality | First-pass verification rate | `count(task whose first verified or merged row passed) / count(task with any)` | Measured |
-| Quality | Reopen rate | `count(task with attempt > 1 or commits after closed) / count(closed)` | Measured with `attempt` and `closed` |
+| Execution | Re-touch rate | `files changed again within the run by a later attempt / files changed` | Proxy from git; **not rework** until a human says so |
+| Quality | First-pass verification rate | `count(task whose first merged row has verdict verified) / count(task with any merged row)` | Measured |
+| Quality | Reopen rate | `count(task with attempt > 1 or a status change after its close) / count(closed)` | Measured with `attempt` and the tracker's export; unknown without it |
 | Resources | Tokens per verified task | `Σ usage tokens in sessions joined to the task / verified tasks` | Measured where a session is keyed; otherwise unknown |
 | Resources | Parallel efficiency | `run agent-time / (wall_secs × peak_concurrency)` | Bounded; **not utilization** |
 
@@ -787,7 +809,7 @@ is a column a human can join, not an input pact or recount depends on.
 
 | Question | Answerable from |
 |---|---|
-| Where did the failure become **visible**? | A recorded row: a failed `verified`, a `reverted` merge, a failed tool result, a `refused` |
+| Where did the failure become **visible**? | A recorded row or transcript line: a `reverted` merge, a failed tool result, a `refused` |
 | Where was the problem **introduced**? | A ranked set of earlier nodes reachable backwards through recorded edges |
 | What **depended** on it? | Forward reachability over `depends_on`, `held_during`, `informed_by`, and shared paths |
 | Would fixing the origin have **prevented** the rework? | Not from one run. A counterfactual; only an experiment or a replay answers it |
@@ -846,12 +868,12 @@ and builds nothing on them. That is the right limit.
 
 1. `id` — an edge needs two ends.
 2. `attempt` — otherwise a retry's failure is attributed to the first try.
-3. `verified` — otherwise the only visible failures are merges.
-4. `read` with the thread key — otherwise "informed by" has no recorded start.
-5. `cause` on the row kinds where the writer knows it.
+3. `read` with the thread key — otherwise "informed by" has no recorded start.
+4. `cause` on the row kinds where the writer knows it.
 
-Everything else in §8 improves precision; these five make the analysis
-possible at all.
+Everything else in §8 improves precision; these four make the analysis
+possible at all. Failures before a merge — a test an agent ran and saw fail —
+are anchored on transcript tool results, not on a pact row.
 
 ## 12. Runtime versus offline responsibilities
 
@@ -890,7 +912,7 @@ Three signals qualify:
 |---|---|---|
 | Stalled attempt | Holder quiet past half its TTL **and** no commit under any held path since acquire | `pact doctor`, `pact plan next` (exists in doctor; extend to name the bead) |
 | Retry storm in progress | Three or more refusals by one agent on one path with no `--wait` | The refusal message itself, which already carries the remaining hold; lead with the exact `--wait` command |
-| Finished but unmerged | A bead `closed` or released, no `merged` row, for longer than `policy.merge-lag-max` | `pact plan ready` already lists it; add the age threshold |
+| Finished but unmerged | A bead closed in the tracker or released, no `merged` row, for longer than `policy.merge-lag-max` | `pact plan ready` already lists it; add the age threshold |
 
 What does **not** belong online: repeated tool calls, re-reads after
 compaction, low information gain. pact cannot see a transcript and must not
@@ -946,7 +968,7 @@ Each is deterministic. Each names its measure of success before it is tried.
 | P2 | Critical-path first | P1 set, edges | Rank ready beads by longest remaining dependent chain | Shorter run wall-clock | Starves short independent beads; mitigated by aging | `plan next` | Critical-path duration; dispatch delay on path beads |
 | P3 | Oldest-ready aging | `ready_since` | Among equal rank, oldest first; anything ready beyond `policy.dispatch-max` is flagged | Bounded dispatch delay | None material | Exists as sort order | `dispatch-delay` p50/p90 |
 | P4 | Concurrency cap | `policy.concurrency-cap`, live leases | `plan next` lists at most `cap − active attempts` | Less merge-queue and contention | Too low wastes wall-clock | `dispatched` (to count attempts) | Verified tasks per hour vs cap |
-| P5 | File-overlap separation | Plan `files`, live holds | Do not offer a bead whose declared files intersect a live hold | Fewer refusals | Declared files are often wrong | Exists at lint time; extend to dispatch time | `lease-wait` count and seconds |
+| P5 | File-overlap separation | The manifest passed to `plan next --manifest`, live holds | Do not offer a bead whose declared files intersect a live hold | Fewer refusals | Declared files are often wrong | Exists at lint time; at dispatch time only when a manifest is passed. The snapshot keeps no files | `lease-wait` count and seconds |
 | P6 | Merge batching bound | Unmerged list, ages | Flag when oldest unmerged exceeds `policy.merge-lag-max` or the batch exceeds N | Dependents unblocked sooner | More merges means more verify runs | Exists (`Unmerged`) | `merge-lag` p50/p90 |
 | P7 | Stalled-attempt flag | Liveness, commits under held paths | §12 rule | Faster recovery | A deep single-file change looks stalled; the commit test exists for that | Exists in doctor | Time from stall to reclaim |
 | P8 | Retry budget | `attempt` per bead | Flag a bead at `attempt > policy.retry-max`; suggest splitting it, not re-dispatching | Stops burning attempts on a mis-scoped task | Hides a transient failure | `attempt` | Attempts per verified task |
@@ -1026,8 +1048,8 @@ high-variance and no paper above reports a variance we can borrow. **Recorded**:
 | Control | Concurrency 1 |
 | Experimental | 2, 4, 8, 12 |
 | Independent | `policy.concurrency-cap` |
-| Dependent | Run wall-clock, verified tasks, rework rate, coordination overhead ratio, tokens per verified task |
-| Instrumentation | `dispatched`, `verified`, recount reading `merged`; token accounting |
+| Dependent | Run wall-clock, verified tasks, re-touch rate, coordination overhead ratio, tokens per verified task |
+| Instrumentation | `dispatched`, recount reading `merged`; token accounting |
 | Success | A curve with intervals; a knee located to within one step. Success is the measurement, not a particular shape |
 | Confounders | Task coupling (run on two plans: wide-independent and deeply coupled); orchestrator latency; rate limits; model mix |
 
@@ -1106,28 +1128,29 @@ Detail — every change, test, dependency, risk and definition of done — is in
 
 ```mermaid
 flowchart LR
-    P0["Phase 0<br/>Baseline + identity<br/>recount reads 0.18 rows;<br/>id, run, attempt"] --> P1["Phase 1<br/>Execution intelligence<br/>graph, tokens, progress,<br/>rework, compare"]
-    P0 --> P2["Phase 2<br/>Coordination intelligence<br/>6 rows, cause,<br/>structured handoff"]
-    P1 --> P3["Phase 3<br/>Advisory policies<br/>plan next, policy.* rows"]
+    P0["Phase 0<br/>Baseline + evidence integrity<br/>recount reads 0.18 rows;<br/>semantics fixed; no pact code"] --> P1["Phase 1<br/>Execution intelligence<br/>graph, tokens, progress,<br/>rework, compare"]
+    P0 --> P2["Phase 2<br/>Coordination instrumentation<br/>id, run, attempt;<br/>4 rows, cause"]
+    P1 --> P3["Phase 3<br/>Explainable advisory scheduling<br/>plan next, policy.* rows"]
     P2 --> P3
-    P3 --> P4["Phase 4<br/>Learning loop<br/>experiments, validation ladder"]
+    P3 --> P4["Phase 4<br/>Validated learning loop<br/>experiments, validation ladder"]
     P1 --> P4
 ```
 
 ### Priorities
 
-| Rank | Change | Repo | Effort | Why first |
-|---|---|---|---|---|
-| 1 | Read `merged` rows, `reclaimed`, plan `additions`, `context` values | recount | S | Data already on disk; turns merge time from a parsed note into a recorded fact and makes verified-landed measurable |
-| 2 | `id`, `run`, `attempt` on every event | pact | S | Prerequisite for every edge and every comparison |
-| 3 | `read`, `left`, `closed`, `waited` by-product rows; `expired_at` | pact | M | Four inferences become measurements at zero cost to agents |
-| 4 | Token accounting from `message.usage`; `recount friction --compare` | recount | M | Unlocks cost metrics and every experiment |
-| 5 | `dispatched` + `pact plan next` with P2–P4 | pact | M | First advisory policies; makes Experiments A and B runnable |
-| 6 | `verified` row and `pact verify` | pact | S | Quality metrics outside the merge |
-| 7 | Execution graph as an explicit internal model; `recount graph` | recount | L | Do when the second analysis needs it |
-| 8 | Structured handoff fields | pact | S | Gated on Experiment D |
-| 9 | Dependency-guided attribution | recount | L | Gated on Experiment F's seeded-fault harness |
-| 10 | Neutral ledger adapter | recount | M | Gated on a second runtime actually existing |
+| Rank | Change | Repo | Phase | Effort | Why |
+|---|---|---|---|---|---|
+| 1 | Read **and use** `merged` rows and verdicts, `reclaimed`, plan `additions`, `context` values, the tracker's closes | recount | 0 | S–M | Data already on disk; no pact change; removes three known wrong readings |
+| 2 | Characterize transcript usage fields | recount | 0 | S | One message is several lines with the same usage; a naive sum over-counts |
+| 3 | Token accounting; `recount friction --compare` | recount | 1 | M | Unlocks cost metrics and every experiment |
+| 4 | `id`, `run`, `attempt` on every event | pact | 2 | S | Prerequisite for every recorded edge and for comparing runs reliably |
+| 5 | `read`, `left`, `waited` by-product rows; `expired_at`; merge provenance | pact | 2 | M | Inferences become measurements at zero cost to agents |
+| 6 | `dispatched` + `pact plan next` with P2–P4 | pact | 2–3 | M | First advisory policies; makes Experiments A and B runnable |
+| 7 | Execution graph as an explicit internal model; `recount graph` | recount | 1 | L | Do when the second analysis needs it |
+| 8 | Git as optional evidence: re-touch and overlap | recount | 1 | M | Rework candidates; never required |
+| 9 | Structured handoff fields | pact | 2 | S | Gated on Experiment D |
+| 10 | Dependency-guided attribution | recount | 4 | L | Gated on Experiment F's seeded-fault harness |
+| 11 | Neutral ledger adapter | recount | 4 | M | Gated on a second runtime actually existing |
 
 ## 16. Architectural decisions and trade-offs
 
@@ -1175,7 +1198,7 @@ target.
 
 | Risk | Likelihood | Mitigation |
 |---|---|---|
-| New rows are skipped like every other ceremony | High for explicit ones (`dispatched`, `verified`) | Four of six are by-products; measure compliance in `pact audit` like handoff coverage |
+| New rows are skipped like every other ceremony | High for the one explicit row (`dispatched`) | Three of four are by-products; measure compliance in `pact audit` like handoff coverage |
 | Event ids collide or cost too much | Low | Hash of data already serialized; benchmark gate |
 | `PACT_RUN` / `PACT_ATTEMPT` are not declared | High at first | Same curve as `PACT_MODEL`; `audit` counts the undeclared; recount falls back to the gap split |
 | The 5000-line cap truncates a long run | Real today | Checkpoint per wave (already the pattern); **[Open]** whether the cap should be per run |
@@ -1184,32 +1207,40 @@ target.
 | A metric leaks into a prompt and gets gamed | Medium | The rule under decision 10 |
 | The harness transcript format drifts | Certain | recount's tolerance contract; `format-notes.md` dates every observation |
 
-### Questions that need an explicit decision
+### Decided in the 2026-12-11 revision
 
-1. **Does `pact handoff` always write a `closed` row**, becoming the close
-   record for every bead, or does pact read closes from
-   `.beads/interactions.jsonl` (`beads::closed_at`)? The first keeps recount
-   independent of bd; the second records nothing new.
-2. **Is `pact plan dispatch` acceptable**, given "pact lints a plan, it does
+| Question | Decision | Record |
+|---|---|---|
+| Does `pact handoff` write a `closed` row? | **No.** No `closed` row exists. The tracker's export is the close | D15 |
+| Is `pact plan next` a planner? | **No.** Read-only, deterministic ranking of beads already ready | D16 |
+| Does `pact verify` belong in pact? | **No.** The `merged` row is the verification record | D17 |
+| What generates `id`? | A content-derived 64-bit hash, stored at append | D12 |
+| May recount read git history? | **Yes**, as optional evidence, from Phase 1 | D18 |
+| Does the plan snapshot keep `files`? | **No** | D19 |
+| Is `run` stamped or declared once? | Stamped on every row from `PACT_RUN`; the silence gap remains the fallback | D12 |
+
+Records are in
+[architecture-decisions.md](adaptive-agent-fleet-engineering/architecture-decisions.md).
+
+### Questions still open
+
+1. **Is `pact plan dispatch` acceptable**, given "pact lints a plan, it does
    not make one"? It records a decision the orchestrator made; it makes none.
-3. **Does `pact verify` belong in pact?** It runs a command and records the
-   result, which `pact merge --verify` already does.
-4. **What generates `id`?** A truncated hash of the row, or a time-sortable
-   random id. The first is deterministic and adds no dependency.
-5. **Should `run` be stamped on every row or only declared once as context?**
-   Stamping is robust to interleaved runs; a context row is one line.
-6. **May recount read git history?** pact does, narrowly
-   (`src/git_history.rs`). Rework analysis needs it; the spec does not mention
-   it.
-7. **Does the neutral ledger format get specified now or when a second runtime
-   appears?** This study recommends writing the document now and the adapter
-   later.
-8. **Who owns the experiment workload** — a third repository, or
+   Needed before Phase 2.
+2. **Does the neutral ledger format get specified now or when a second runtime
+   appears?** This study recommends the document now and the adapter later.
+3. **Who owns the experiment workload** — a third repository, or
    `scripts/fleet-sim.sh` extended?
-9. **What does `turn_duration.durationMs` measure?** Until characterized, it
-   is not used.
-10. **Should annotations address rows by `id`** once it exists, given that
-    `covers_lines` refers to numbers the trim can shift?
+4. **What do the transcript's usage and duration fields mean exactly?** Six
+   points are listed in the Phase 0 specification; task R8 answers them.
+5. **Should annotations address rows by `id`** once it exists, given that
+   `covers_lines` refers to numbers the trim can shift?
+6. **Is `.beads/interactions.jsonl` complete enough to rely on?** It is
+   written only where the tracker's audit trail is on; recount must treat it
+   as optional, and how often it is present across real repositories is
+   unmeasured.
+7. **Should the 5000-line cap be per run?** A long run loses its early rows
+   unless it is checkpointed by commit.
 
 ## 18. References
 

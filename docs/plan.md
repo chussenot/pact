@@ -190,6 +190,14 @@ waves, and which entries are gates — no files, and none of your timestamps. Th
 business and are answered before any agent runs; the edges are the part that stays
 interesting after the plan has been executed.
 
+That stays true for anything that asks about files later. A check made at dispatch
+time — is a file this bead declares held right now? — reads the manifest it is
+given and the live leases, and persists neither; an analysis made after the run
+reads what was actually leased and committed, which is better evidence than what a
+plan intended. No file list is added to the snapshot for either
+([the fleet engineering study](studies/adaptive-agent-fleet-engineering/architecture-decisions.md)
+records the decision).
+
 That file **is** committed, alongside `events.jsonl` and `messages.jsonl`, and it
 is the one exception to the paragraph above. The distinction is which artifact:
 your manifest is your input and describes intent, so it stays a build artifact.
