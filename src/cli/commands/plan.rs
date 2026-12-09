@@ -25,5 +25,8 @@ pub(in crate::cli) fn run_plan_lint(cwd: &Path, json: bool, manifest: &str) -> R
     let root = repo::find_repo_root(cwd)?;
     let report = plan::run(&root, Path::new(manifest))?;
     output::emit(json, &report, plan::render);
+    if report.no_context {
+        output::warn("no context row recorded: run `pact context set <key> <value>` (starter keys: commit-policy, scheduler, topology-expectation; see docs/fleet-patterns.md)");
+    }
     Ok(i32::from(report.errors() > 0))
 }

@@ -93,6 +93,8 @@ pub struct Report {
     pub entries: usize,
     pub waves: usize,
     pub findings: Vec<Finding>,
+    /// A passing lint found no `context` row anywhere in the event log.
+    pub no_context: bool,
 }
 
 impl Report {
@@ -370,6 +372,7 @@ pub fn lint(repo_root: &Path, entries: &[Entry]) -> Report {
         entries: entries.len(),
         waves: per_wave.len(),
         findings,
+        no_context: false,
     }
 }
 
@@ -621,7 +624,12 @@ pub fn run(repo_root: &Path, manifest: &Path) -> Result<Report> {
     let text = std::fs::read_to_string(manifest)
         .with_context(|| format!("reading {}", manifest.display()))?;
     let entries = parse(&text)?;
-    let report = lint(repo_root, &entries);
+    let mut report = lint(repo_root, &entries);
+    // Any context row counts: "for the run" is not delimited, see pact-6di.2.
+    report.no_context = report.errors() == 0
+        && !crate::events::recent(repo_root, usize::MAX)?
+            .iter()
+            .any(|e| e.kind == crate::events::CONTEXT_KIND);
     // The snapshot is a by-product of a lint that PASSED, never of a lint that
     // merely ran — see `write_snapshot`.
     write_snapshot(repo_root, &entries, &report);

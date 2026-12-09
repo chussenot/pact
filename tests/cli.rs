@@ -2789,6 +2789,46 @@ fn json_shapes_of_every_msg_command() {
 
 // -------------------------------------------------------------- exit codes
 
+/// pact-6di.2: a passing lint warns once while no context row exists, and stops
+/// warning once one does.
+#[test]
+fn plan_lint_warns_until_a_context_row_exists() {
+    let tmp = init_repo();
+    let repo = tmp.path();
+    let m = repo.join("ok.jsonl");
+    std::fs::write(&m, "{\"id\":\"a\",\"wave\":1,\"files\":[\"x.rs\"]}\n").unwrap();
+    let out = pact(
+        repo,
+        "planner",
+        &["plan", "lint", m.to_str().unwrap(), "--json"],
+    );
+    assert_ok(&out);
+    assert_eq!(json_stdout(&out)["no_context"], true);
+    assert!(
+        stderr_of(&out).contains("pact context set"),
+        "{}",
+        stderr_of(&out)
+    );
+
+    assert_ok(&pact(
+        repo,
+        "planner",
+        &["context", "set", "scheduler", "serial"],
+    ));
+    let out = pact(
+        repo,
+        "planner",
+        &["plan", "lint", m.to_str().unwrap(), "--json"],
+    );
+    assert_ok(&out);
+    assert_eq!(json_stdout(&out)["no_context"], false);
+    assert!(
+        !stderr_of(&out).contains("pact context set"),
+        "{}",
+        stderr_of(&out)
+    );
+}
+
 /// `pact plan lint` end to end: the megablast rule is an error and sets the exit
 /// code, a clean plan is quiet, and neither needs a backend.
 #[test]

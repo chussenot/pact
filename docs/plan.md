@@ -278,6 +278,10 @@ exported before waves were assigned produces one "has no wave" per entry — on 
 is one fact about the manifest, not 43 facts. Errors are never collapsed: each names
 a specific pair somebody has to move.
 
+A passing lint also warns on stderr when the event log holds no `context` row, since a
+fleet's commit policy and scheduler otherwise live only in a prompt. It reads the whole
+log and does not try to delimit runs. `--json` carries it as `no_context: true`.
+
 `--json` gives the whole report, with `error: true` on the findings that set the exit
 code.
 
