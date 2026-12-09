@@ -14,7 +14,8 @@ use commands::run_mcp;
 use commands::run_ui;
 use commands::{
     run_agents, run_audit, run_completion, run_context_set, run_doctor, run_handoff, run_init,
-    run_lease, run_log, run_merge, run_msg, run_plan_lint, run_watch, run_whoami, AuditArgs,
+    run_lease, run_log, run_merge, run_msg, run_plan_add, run_plan_lint, run_watch, run_whoami,
+    AuditArgs,
 };
 
 /// `tui` renders the same activity feed `pact log` does and reaches for these
@@ -542,6 +543,23 @@ pub(crate) enum PlanAction {
         /// Path to the manifest.
         manifest: String,
     },
+    /// Record a bead filed after the plan was linted, and where it came from.
+    ///
+    /// Appends to `.pact/plan.json` under its own `additions` key; the linted plan
+    /// is not rewritten, and a later `plan lint` keeps the additions. Needs a
+    /// snapshot (`plan lint` first). `--from` must name a bead already in the plan
+    /// or an earlier addition, and `<bead>` must not be in either: both are usage
+    /// errors (exit 5). `pact handoff` routes along `--depends-on` edges too.
+    Add {
+        /// The new bead.
+        bead: String,
+        /// The bead whose work filed it, usually the gate that found the need.
+        #[arg(long)]
+        from: String,
+        /// A bead this one waits for; repeat for several.
+        #[arg(long = "depends-on", value_name = "BEAD")]
+        depends_on: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -689,6 +707,7 @@ pub(crate) fn subcommand_name(command: &Command) -> &'static str {
         },
         Command::Plan { action } => match action {
             PlanAction::Lint { .. } => "plan lint",
+            PlanAction::Add { .. } => "plan add",
         },
         Command::Doctor { .. } => "doctor",
         // The shell is a closed enum clap already validated, so it cannot
@@ -758,6 +777,11 @@ pub(crate) fn run(cli: Cli) -> Result<i32> {
         },
         Command::Plan { action } => match action {
             PlanAction::Lint { manifest } => run_plan_lint(&cwd, cli.json, &manifest),
+            PlanAction::Add {
+                bead,
+                from,
+                depends_on,
+            } => run_plan_add(&cwd, cli.json, &bead, &from, &depends_on).map(|()| 0),
         },
         Command::Handoff {
             bead,

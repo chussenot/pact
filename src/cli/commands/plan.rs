@@ -30,3 +30,31 @@ pub(in crate::cli) fn run_plan_lint(cwd: &Path, json: bool, manifest: &str) -> R
     }
     Ok(i32::from(report.errors() > 0))
 }
+
+/// `pact plan add <bead> --from <gate> [--depends-on <bead>...]`.
+///
+/// The one thing pact knows about late work is what its caller says: pact never
+/// reads the tracker, so the origin is an argument rather than a lookup.
+pub(in crate::cli) fn run_plan_add(
+    cwd: &Path,
+    json: bool,
+    bead: &str,
+    from: &str,
+    depends_on: &[String],
+) -> Result<()> {
+    let root = repo::find_repo_root(cwd)?;
+    let added = plan::add(&root, bead, from, depends_on)?;
+    output::emit(json, &added, |a| {
+        format!(
+            "added {} to the plan, from {}{}",
+            a.bead,
+            a.from,
+            if a.depends_on.is_empty() {
+                String::new()
+            } else {
+                format!(", after {}", a.depends_on.join(", "))
+            }
+        )
+    });
+    Ok(())
+}

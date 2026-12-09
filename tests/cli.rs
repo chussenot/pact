@@ -7695,3 +7695,93 @@ fn releasing_a_path_with_unread_mail_addressed_to_you_says_so() {
     assert_ok(&out);
     assert!(!stderr_of(&out).contains("unread"), "{}", stderr_of(&out));
 }
+
+// ------------------------------------------------ pact plan add (pact-6di.7)
+
+fn plan_json(repo: &Path) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(repo.join(".pact/plan.json")).unwrap()).unwrap()
+}
+
+/// An addition lives under its own key, survives a re-lint (which rewrites the
+/// whole file), and routes a handoff like any other edge.
+#[test]
+fn plan_add_is_kept_across_a_relint_and_routes_handoffs() {
+    let repo = handoff_repo();
+    let r = repo.path();
+    assert_ok(&pact(
+        r,
+        "orch",
+        &[
+            "plan",
+            "add",
+            "m-ddd",
+            "--from",
+            "m-aaa",
+            "--depends-on",
+            "m-bbb",
+        ],
+    ));
+    // A chained origin: m-ddd is itself an acceptable --from.
+    assert_ok(&pact(
+        r,
+        "orch",
+        &["plan", "add", "m-eee", "--from", "m-ddd"],
+    ));
+
+    let snap = plan_json(r);
+    assert!(
+        snap["edges"].get("m-ddd").is_none(),
+        "the linted plan is untouched"
+    );
+    assert!(snap["waves"].get("m-ddd").is_none());
+    let adds = snap["additions"].as_array().unwrap();
+    assert_eq!(adds.len(), 2);
+    assert_eq!(adds[0]["bead"], "m-ddd");
+    assert_eq!(adds[0]["from"], "m-aaa");
+    assert_eq!(adds[0]["depends_on"][0], "m-bbb");
+    assert!(adds[0]["at"].as_str().unwrap().contains('T'));
+
+    // The trap: lint rewrites plan.json whole.
+    assert_ok(&pact(r, "planner", &["plan", "lint", "plan.jsonl"]));
+    assert_eq!(plan_json(r)["additions"].as_array().unwrap().len(), 2);
+
+    assert_ok(&pact(
+        r,
+        "finisher",
+        &[
+            "handoff",
+            "m-bbb",
+            "--confidence",
+            "high",
+            "--findings",
+            "late work waits on you",
+        ],
+    ));
+    let thread = stdout_of(&pact(r, "later", &["msg", "thread", "bead:m-ddd"]));
+    assert!(thread.contains("late work waits on you"), "{thread}");
+}
+
+/// Twice, an unknown origin, and no snapshot at all.
+#[test]
+fn plan_add_refuses_a_duplicate_an_unknown_origin_and_a_missing_snapshot() {
+    let repo = handoff_repo();
+    let r = repo.path();
+    let code = |args: &[&str]| pact(r, "orch", args).status.code();
+    assert_eq!(code(&["plan", "add", "m-aaa", "--from", "m-bbb"]), Some(5));
+    assert_eq!(code(&["plan", "add", "m-ddd", "--from", "nope"]), Some(5));
+    assert_eq!(code(&["plan", "add", "m-ddd", "--from", "m-aaa"]), Some(0));
+    assert_eq!(code(&["plan", "add", "m-ddd", "--from", "m-aaa"]), Some(5));
+
+    let bare = init_repo();
+    let out = pact(
+        bare.path(),
+        "orch",
+        &["plan", "add", "m-ddd", "--from", "m-aaa"],
+    );
+    assert!(!out.status.success());
+    assert!(
+        stderr_of(&out).contains("pact plan lint"),
+        "{}",
+        stderr_of(&out)
+    );
+}

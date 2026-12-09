@@ -547,19 +547,54 @@ pub struct Snapshot {
     /// The entries the plan declared as gates, sorted.
     #[serde(default)]
     pub gates: Vec<String>,
+    /// Beads added by `pact plan add` after the plan was linted (pact-6di.7).
+    ///
+    /// Under their own key so `edges` and `waves` stay the pre-flight plan, and
+    /// `#[serde(default)]` so a snapshot written before this key existed still
+    /// parses. An older binary never names the key and ignores it. `write_snapshot`
+    /// carries it over: a re-lint rewrites the file whole and must not drop it.
+    #[serde(default)]
+    pub additions: Vec<Addition>,
+}
+
+/// One bead added to the plan after the fact, with where it came from.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Addition {
+    pub bead: String,
+    /// The bead (a gate, usually) whose work filed this one. Already in the plan
+    /// or an earlier addition when it was recorded.
+    pub from: String,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    /// RFC3339, when `plan add` ran.
+    pub at: String,
 }
 
 impl Snapshot {
-    /// Everything that depends on `id`, in a stable order.
+    /// `id -> depends_on` for the original plan and every addition. An addition
+    /// the manifest has since absorbed keeps the manifest's edges.
+    pub fn all_edges(&self) -> BTreeMap<&str, &[String]> {
+        let mut out: BTreeMap<&str, &[String]> = self
+            .edges
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_slice()))
+            .collect();
+        for a in &self.additions {
+            out.entry(a.bead.as_str()).or_insert(&a.depends_on);
+        }
+        out
+    }
+
+    /// Everything that depends on `id`, in a stable order, added beads included.
     ///
     /// The reverse of what the manifest states, computed here rather than stored:
     /// a manifest declares what an entry needs, and a handoff has to reach what
     /// needs IT. Storing both would be two things to keep in step.
     pub fn dependents(&self, id: &str) -> Vec<&str> {
-        self.edges
-            .iter()
+        self.all_edges()
+            .into_iter()
             .filter(|(_, deps)| deps.iter().any(|d| d == id))
-            .map(|(k, _)| k.as_str())
+            .map(|(k, _)| k)
             .collect()
     }
 }
@@ -614,10 +649,49 @@ pub fn write_snapshot(repo_root: &Path, entries: &[Entry], report: &Report) {
             .filter_map(|e| e.wave.map(|w| (e.id.clone(), w)))
             .collect(),
         gates,
+        // The additions are not in the manifest, so the lint cannot rebuild them.
+        additions: snapshot(repo_root).map(|s| s.additions).unwrap_or_default(),
     };
     if let Ok(json) = serde_json::to_string_pretty(&snap) {
         let _ = std::fs::write(dir.join("plan.json"), json + "\n");
     }
+}
+
+/// `pact plan add`: append one bead to the snapshot, leaving the original plan
+/// untouched. Errors are usage errors (exit 5) except a missing snapshot.
+///
+/// Read-modify-write with no lock: the orchestrator calls this one at a time, and
+/// the same file is already rewritten whole by every lint.
+pub fn add(repo_root: &Path, bead: &str, from: &str, depends_on: &[String]) -> Result<Addition> {
+    let Some(mut snap) = snapshot(repo_root) else {
+        anyhow::bail!(
+            "no dependency graph at {SNAPSHOT_PATH} — run `pact plan lint <manifest>` first"
+        );
+    };
+    let usage = |m: String| crate::output::exit_with(5, m); // usage error, see docs/cli.md
+    let (has_bead, has_from) = {
+        let known = snap.all_edges();
+        (known.contains_key(bead), known.contains_key(from))
+    };
+    if has_bead {
+        return Err(usage(format!("{bead} is already in the plan")));
+    }
+    if !has_from {
+        return Err(usage(format!(
+            "--from {from} is not in the plan or its additions"
+        )));
+    }
+    let added = Addition {
+        bead: bead.into(),
+        from: from.into(),
+        depends_on: depends_on.to_vec(),
+        at: chrono::Utc::now().to_rfc3339(),
+    };
+    snap.additions.push(added.clone());
+    let dir = crate::repo::pact_dir(repo_root)?;
+    let json = serde_json::to_string_pretty(&snap)?;
+    std::fs::write(dir.join("plan.json"), json + "\n").context("writing the plan snapshot")?;
+    Ok(added)
 }
 
 pub fn run(repo_root: &Path, manifest: &Path) -> Result<Report> {

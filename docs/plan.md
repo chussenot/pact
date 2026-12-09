@@ -205,6 +205,22 @@ the last good snapshot in place is better than replacing it with one the linter
 just refused. Warnings do not gate: an entry with no wave is a normal intermediate
 state and its edges are still true.
 
+### `pact plan add`: work filed after the plan
+
+A gate that finds more to do files new beads, and those are outside the snapshot.
+`pact plan add <bead> --from <gate-bead> [--depends-on <bead>...]` records one: the
+bead, where it came from, what it waits for, and when. pact never reads the tracker,
+so you name the origin.
+
+The entry goes under its own `additions` key in `.pact/plan.json`; `edges` and
+`waves` stay the plan as linted. A later clean `plan lint` rewrites the file but
+carries `additions` over, and an older pact ignores the key. `pact handoff` routes
+along `--depends-on` edges of added beads like any other.
+
+`<bead>` already in the plan or its additions, or `--from` naming a bead in neither,
+is a usage error (exit 5). With no snapshot it fails and says to run `pact plan lint`
+first.
+
 ### Derive waves from the dependency graph, not by hand
 
 **A wave must be a dependency-free set.** Every entry's `depends_on` has to live in a
