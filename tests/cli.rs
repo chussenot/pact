@@ -8033,3 +8033,69 @@ fn merge_says_when_a_merged_bead_with_dependents_left_no_handoff() {
     );
     assert!(json_stdout(&out).get("handoff_missing").is_none());
 }
+
+/// pact-6di.11: handoffs read, from the read cursors; unknown (not zero) with no
+/// read state, and looking at it never creates any.
+#[test]
+fn audit_reports_how_many_handoffs_were_read_and_which_beads_nobody_read() {
+    let repo = handoff_repo();
+    let sent = pact(
+        repo.path(),
+        "finisher",
+        &[
+            "handoff",
+            "m-aaa",
+            "--confidence",
+            "low",
+            "--findings",
+            "y",
+            "--json",
+        ],
+    );
+    let sent = json_stdout(&sent);
+    let bbb = sent
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["to_bead"] == "m-bbb")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // The plain summary needs some history to print at all.
+    assert_ok(&pact(
+        repo.path(),
+        "finisher",
+        &["lease", "acquire", "z.rs"],
+    ));
+    assert_ok(&pact(
+        repo.path(),
+        "finisher",
+        &["lease", "release", "z.rs"],
+    ));
+    let audit = |json: bool| {
+        let args: &[&str] = if json {
+            &["audit", "--json"]
+        } else {
+            &["audit"]
+        };
+        pact(repo.path(), "auditor", args)
+    };
+    let v = json_stdout(&audit(true));
+    assert_eq!(v["handoff_reads"]["total"], 2, "{v}");
+    assert_eq!(v["handoff_reads"]["known"], false, "{v}");
+    assert!(stdout_of(&audit(false)).contains("handoffs read  unknown here"));
+    assert!(
+        !repo.path().join(".pact/read").exists(),
+        "audit must create no cursor"
+    );
+
+    assert_ok(&pact(repo.path(), "m-bbb-worker", &["msg", "read", &bbb]));
+    let v = json_stdout(&audit(true));
+    assert_eq!(v["handoff_reads"]["known"], true, "{v}");
+    assert_eq!(v["handoff_reads"]["read"], 1, "{v}");
+    assert_eq!(v["handoff_reads"]["unread_beads"][0], "m-ccc", "{v}");
+    let text = stdout_of(&audit(false));
+    assert!(text.contains("handoffs read  1 of 2"), "{text}");
+    assert!(text.contains("nobody read: m-ccc"), "{text}");
+}

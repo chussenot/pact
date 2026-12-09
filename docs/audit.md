@@ -773,6 +773,14 @@ coverage figure rather than an accusation.
 committed history carries what was *sent* and nothing about what was consumed. A
 coverage line that implied otherwise would be inventing the more interesting half.
 
+What the summary can say is what this machine's read cursors hold. Next to the
+coverage line it prints `handoffs read  N of M` (handoffs with at least one reader)
+and `nobody read:` the beads whose inherited handoffs none did. With no read state
+on this machine it says `unknown here`, never `0 of M`; on a one-checkout fleet the
+cursors are complete, elsewhere they are a floor. A count, never a failing check.
+`--json` carries `handoff_reads` (`total`, `read`, `known`, `unread_beads`). Reading
+the cursors marks nothing read and creates no file.
+
 The only durable evidence of consumption is an agent citing a handoff somewhere
 that travels — a bead close reason that references it, a commit message that
 quotes it. That is a convention a fleet can adopt, not something pact can measure.

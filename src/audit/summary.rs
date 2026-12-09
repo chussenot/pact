@@ -178,6 +178,52 @@ fn handoff_coverage(repo_root: &std::path::Path) -> Option<HandoffCoverage> {
     })
 }
 
+/// How many handoffs have a reader, from the read cursors on this machine.
+#[derive(Debug, Clone, Serialize)]
+pub struct HandoffReads {
+    pub total: usize,
+    /// Handoffs with at least one reader. Meaningless when `known` is false.
+    pub read: usize,
+    /// False when no read cursor exists here: unknown, which is not zero.
+    pub known: bool,
+    /// Beads whose inherited handoffs nobody read (capped at [`TOP_N`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_beads: Vec<String>,
+}
+
+/// `None` where no handoff was ever posted. Read-only: `msg::readers` only scans.
+fn handoff_reads(repo_root: &std::path::Path) -> Option<HandoffReads> {
+    let handoffs: Vec<_> = crate::msg::all_records(repo_root)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| r.kind == crate::msg::HANDOFF)
+        .collect();
+    if handoffs.is_empty() {
+        return None;
+    }
+    let known = crate::msg::has_read_state(repo_root);
+    let readers = crate::msg::readers(repo_root);
+    let is_read = |id: &str| readers.contains_key(id);
+    let mut unread: BTreeSet<String> = BTreeSet::new();
+    let mut read_threads: BTreeSet<&str> = BTreeSet::new();
+    for r in handoffs.iter().filter(|r| is_read(&r.id)) {
+        read_threads.insert(&r.thread);
+    }
+    if known {
+        for r in &handoffs {
+            if !read_threads.contains(r.thread.as_str()) {
+                unread.insert(r.thread.trim_start_matches("bead:").to_string());
+            }
+        }
+    }
+    Some(HandoffReads {
+        total: handoffs.len(),
+        read: handoffs.iter().filter(|r| is_read(&r.id)).count(),
+        known,
+        unread_beads: unread.into_iter().take(TOP_N).collect(),
+    })
+}
+
 /// Below this, a lapsed lease reads as a deliberate short-lived lock rather than an
 /// abandoned hold.
 ///
@@ -269,6 +315,9 @@ pub struct Summary {
     /// than an accusation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff_coverage: Option<HandoffCoverage>,
+    /// Handoffs with a reader on this machine; absent when none was posted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_reads: Option<HandoffReads>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub models_by_events: BTreeMap<String, usize>,
     #[serde(default)]
@@ -542,6 +591,7 @@ pub fn summary(
         top_contended,
         per_agent,
         handoff_coverage: handoff_coverage(repo_root),
+        handoff_reads: handoff_reads(repo_root),
         models_by_events,
         model_undeclared,
         by_invoked_from,
@@ -940,6 +990,30 @@ pub fn render_summary(s: &Summary) -> String {
                         .to_string(),
                 );
             }
+        }
+    }
+
+    if let Some(h) = &s.handoff_reads {
+        if !s
+            .handoff_coverage
+            .as_ref()
+            .is_some_and(|c| c.with_dependents > 0)
+        {
+            out.push(String::new());
+        }
+        if h.known {
+            out.push(format!(
+                "handoffs read  {} of {} (read cursors on this machine only)",
+                h.read, h.total
+            ));
+            if !h.unread_beads.is_empty() {
+                out.push(format!("  nobody read: {}", h.unread_beads.join(", ")));
+            }
+        } else {
+            out.push(format!(
+                "handoffs read  unknown here, {} posted (no read state on this machine)",
+                h.total
+            ));
         }
     }
 

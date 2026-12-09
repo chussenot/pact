@@ -386,11 +386,19 @@ fn remember_read(repo_root: &Path, agent: &str, ids: &[String], now: &str) -> Re
     Ok(())
 }
 
+/// Whether any read cursor exists on this machine. Looks only; creates nothing.
+pub(crate) fn has_read_state(repo_root: &Path) -> bool {
+    std::fs::read_dir(crate::repo::pact_dir_path(repo_root).join("read")).is_ok_and(|d| {
+        d.flatten()
+            .any(|e| e.path().extension().is_some_and(|x| x == "json"))
+    })
+}
+
 /// Which agents have read each message, across every cursor in the repo.
 ///
 /// One directory scan for the whole listing rather than one per message: an inbox of
 /// 200 notices must not become 200 file reads.
-fn readers(repo_root: &Path) -> BTreeMap<String, Vec<String>> {
+pub(crate) fn readers(repo_root: &Path) -> BTreeMap<String, Vec<String>> {
     let dir = crate::repo::pact_dir_path(repo_root).join("read");
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let Ok(entries) = std::fs::read_dir(&dir) else {
