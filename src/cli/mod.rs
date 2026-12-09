@@ -187,8 +187,8 @@ pub(crate) enum Command {
     /// not exist yet. They read it with `pact msg thread bead:<their-id>`.
     ///
     /// Never blocks and never gates a close: this is inheritance, not ceremony. A
-    /// bead with nothing to say sends nothing, and `pact audit --check
-    /// handoff-coverage` is where that shows up.
+    /// bead with nothing to say sends nothing, and the handoff-coverage line of
+    /// `pact audit` is where that shows up.
     Handoff {
         /// The bead you are finishing.
         bead: String,

@@ -18,7 +18,7 @@
 //!
 //! It never blocks, never gates a close, and nothing waits on it. A bead with
 //! nothing worth saying sends nothing at all, and that is a legitimate outcome
-//! rather than a lapse — `pact audit --check handoff-coverage` reports where it
+//! rather than a lapse — the handoff-coverage line of `pact audit` reports where it
 //! happened and calls it a smell, not a failure.
 //!
 //! That restraint is deliberate and measured. The protocol's own history is a

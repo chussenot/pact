@@ -708,7 +708,7 @@ const RUNTIME_IGNORE_RULES: &[&str] = &[
     // is why it is listed here but absent from `APPEND_ONLY_PATHS`.
     //
     // Committed for the reason the two above are: something has to be able to read
-    // it after the run. `pact audit --check handoff-coverage` asks which closed
+    // it after the run. The handoff-coverage line of `pact audit` asks which closed
     // beads had dependents and said nothing to them, and that question cannot be
     // answered from a file the clone did not get. The orchestrator's own input
     // manifest stays a build artifact, exactly as docs/plan.md says — this is
