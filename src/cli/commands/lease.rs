@@ -419,14 +419,35 @@ pub(in crate::cli) fn run_lease(
             }
             Ok(())
         }
-        LeaseAction::Sweep { path, suspect } => {
+        LeaseAction::Sweep {
+            path,
+            suspect,
+            holder,
+            reason,
+        } => {
             let agent = identity::resolve_agent(agent_flag)?;
-            let mode = if suspect {
-                lease::Sweep::Suspect
-            } else {
-                lease::Sweep::Expired
+            if holder.as_deref() == Some(agent.as_str()) {
+                return Err(output::exit_with(
+                    USAGE_ERROR,
+                    "--holder names you: to give back your own leases use `pact lease release --all`",
+                ));
+            }
+            let mode = match (&holder, suspect) {
+                (Some(h), _) => lease::Sweep::Holder {
+                    holder: h,
+                    reason: reason.as_deref(),
+                },
+                (None, true) => lease::Sweep::Suspect,
+                (None, false) => lease::Sweep::Expired,
             };
             let swept = lease::sweep(&root, &agent, mode, &path)?;
+            if let Some(h) = &holder {
+                if swept.iter().any(|e| e.reclaimed) {
+                    output::warn(&format!(
+                        "warning: reclaimed every lease {h} held on your word that it was stopped; if it is still running you have just taken its paths"
+                    ));
+                }
+            }
             output::emit(json, &swept, |s: &Vec<lease::Swept>| {
                 let (taken, left): (Vec<_>, Vec<_>) = s.iter().partition(|e| e.reclaimed);
                 if taken.is_empty() && left.is_empty() {
@@ -441,6 +462,9 @@ pub(in crate::cli) fn run_lease(
                     // for them somewhere else; the modmill run read that as sweep
                     // being broken (pact-k1n.2). It is not — it has no customer here.
                     return match mode {
+                        lease::Sweep::Holder { holder, .. } => {
+                            format!("nothing to sweep — {holder} holds no lease here")
+                        }
                         lease::Sweep::Expired =>
                             "nothing to sweep — no expired lock here.\n\n                             On the ordinary path there rarely is one: `lease ls` and                              `lease acquire` each collect an expired lock as they pass,                              and `lease ls` names what it reclaimed. This mode is for                              locks nothing has walked past yet.\n                             For a lease whose holder has gone quiet but whose TTL has                              NOT lapsed, use `lease sweep --suspect`.".into(),
                         lease::Sweep::Suspect =>

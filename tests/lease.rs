@@ -507,3 +507,75 @@ fn pact_dir_creation_survives_concurrent_readers_racing_a_genuine_writer() {
         );
     }
 }
+
+/// pact-6di.3: `sweep --holder X` frees exactly what X holds, live, and writes
+/// a `reclaimed` row naming X as displaced and the caller as agent.
+#[test]
+fn sweep_holder_reclaims_only_that_agents_live_leases_and_records_it() {
+    let tmp = init_repo();
+    let r = tmp.path();
+    for (who, files) in [("dead", &["a.rs", "b.rs"][..]), ("alive", &["c.rs"][..])] {
+        let mut args = vec!["lease", "acquire"];
+        args.extend_from_slice(files);
+        assert_eq!(pact(r, who, &args).status.code(), Some(0));
+    }
+    let out = pact(
+        r,
+        "boss",
+        &[
+            "lease",
+            "sweep",
+            "--holder",
+            "dead",
+            "--reason",
+            "stopped at the limit",
+            "a.rs",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("dead"));
+    // Path argument narrowed it: b.rs is still dead's.
+    let ls = pact(r, "boss", &["lease", "ls", "--json"]);
+    let held: Vec<(String, String)> = json_stdout(&ls)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["lease"]["agent"].as_str().unwrap().into(),
+                e["lease"]["path"].as_str().unwrap().into(),
+            )
+        })
+        .collect();
+    assert!(held.contains(&("dead".into(), "b.rs".into())));
+    assert!(!held.iter().any(|(_, p)| p == "a.rs"));
+
+    assert_eq!(
+        pact(r, "boss", &["lease", "sweep", "--holder", "dead"])
+            .status
+            .code(),
+        Some(0)
+    );
+    let ls = pact(r, "boss", &["lease", "ls", "--json"]);
+    let v = json_stdout(&ls);
+    let agents: Vec<&str> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["lease"]["agent"].as_str().unwrap())
+        .collect();
+    assert_eq!(agents, ["alive"], "every other holder is untouched");
+
+    let log = std::fs::read_to_string(r.join(".pact/events.jsonl")).unwrap();
+    let row: serde_json::Value = log
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|e| e["kind"] == "reclaimed" && e["path"] == "a.rs")
+        .expect("a reclaimed row for a.rs");
+    assert_eq!(row["agent"], "boss");
+    assert_eq!(row["displaced"], "dead");
+    assert_eq!(
+        row["detail"],
+        "reclaimed from dead: stopped on the caller's word: stopped at the limit"
+    );
+}

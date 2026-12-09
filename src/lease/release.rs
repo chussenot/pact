@@ -424,12 +424,19 @@ pub struct Swept {
 
 /// Why a hold was eligible to be swept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sweep {
+pub enum Sweep<'a> {
     /// Only holds past their own TTL. Nobody's, by the lease's own terms.
     Expired,
     /// Also holds still inside their TTL whose holder has gone silent for
     /// longer than half of it — what `lease ls` labels SUSPECT.
     Suspect,
+    /// Everything `holder` holds, live or lapsed, quiet or busy, on the
+    /// caller's word that it was stopped. No eligibility ladder: the caller
+    /// is the evidence. `reason` goes into the row.
+    Holder {
+        holder: &'a str,
+        reason: Option<&'a str>,
+    },
 }
 
 /// Reclaim holds whose holder is gone, and record that it was a RECOVERY
@@ -459,7 +466,12 @@ pub enum Sweep {
 /// fleet actually needs, which is what [`Sweep::Suspect`] is for — and why it is
 /// opt-in rather than the default, because a silent holder may yet come back
 /// and an expired one is nobody's by definition.
-pub fn sweep(repo_root: &Path, agent: &str, mode: Sweep, paths: &[String]) -> Result<Vec<Swept>> {
+pub fn sweep(
+    repo_root: &Path,
+    agent: &str,
+    mode: Sweep<'_>,
+    paths: &[String],
+) -> Result<Vec<Swept>> {
     let wanted: Vec<String> = paths.iter().map(|p| normalize_path(repo_root, p)).collect();
 
     let mut swept = Vec::new();
@@ -476,7 +488,16 @@ pub fn sweep(repo_root: &Path, agent: &str, mode: Sweep, paths: &[String]) -> Re
             continue;
         }
 
-        let mut eligible = entry.expired || (mode == Sweep::Suspect && entry.suspect);
+        let by_name = match mode {
+            Sweep::Holder { holder, .. } => {
+                if lease.agent != holder {
+                    continue;
+                }
+                true
+            }
+            _ => false,
+        };
+        let mut eligible = by_name || entry.expired || (mode == Sweep::Suspect && entry.suspect);
         let past_ttl = entry
             .expired
             .then(|| -entry.remaining_secs)
@@ -535,7 +556,7 @@ pub fn sweep(repo_root: &Path, agent: &str, mode: Sweep, paths: &[String]) -> Re
         // Expiry is deliberately NOT second-guessed: a lapsed hold is nobody's
         // by its own terms, and that is a statement about the clock rather than
         // about the holder. This only rescues holds still inside their TTL.
-        if eligible && !entry.expired {
+        if eligible && !entry.expired && !by_name {
             if commits.is_none() {
                 // Once per sweep, not once per lease: `commits_since` is a
                 // single `git log` however many paths are asked about. Deferred
@@ -567,6 +588,12 @@ pub fn sweep(repo_root: &Path, agent: &str, mode: Sweep, paths: &[String]) -> Re
         count_transition("reclaimed");
         record_hold(lease, "reclaimed");
         let evidence = match (past_ttl, entry.holder_silent_secs) {
+            _ if by_name => match mode {
+                Sweep::Holder {
+                    reason: Some(r), ..
+                } => format!("stopped on the caller's word: {r}"),
+                _ => "stopped on the caller's word".to_string(),
+            },
             (Some(past), _) => format!(
                 "lapsed {} past its {}s ttl",
                 human_secs(past),
@@ -592,15 +619,21 @@ pub fn sweep(repo_root: &Path, agent: &str, mode: Sweep, paths: &[String]) -> Re
         // onto a row whose `agent` is the sweeper would have said the sweeper was
         // running the holder's model. Who it was reclaimed FROM is in `detail`
         // and in nothing else that could be misread as the actor.
-        log_event(
+        // `displaced` names the holder so `audit::reconstruct` closes THEIR
+        // window, as it does for `force-released`; `log_event` has no slot for
+        // a second identity.
+        events::append(
             repo_root,
-            agent,
-            "reclaimed",
-            &lease.path,
-            Some(format!("reclaimed from {}: {evidence}", lease.agent)),
-            lease.ttl_secs,
-            None,
-            None,
+            &events::Event {
+                at: Utc::now().to_rfc3339(),
+                agent: agent.to_string(),
+                kind: "reclaimed".to_string(),
+                path: Some(lease.path.clone()),
+                detail: Some(format!("reclaimed from {}: {evidence}", lease.agent)),
+                ttl_secs: Some(lease.ttl_secs),
+                displaced: Some(lease.agent.clone()),
+                ..Default::default()
+            },
         );
         swept.push(Swept {
             path: lease.path.clone(),

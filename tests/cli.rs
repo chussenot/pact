@@ -7592,6 +7592,28 @@ fn sweep_with_nothing_to_do_says_which_nothing_it_means() {
     );
 }
 
+/// pact-6di.3: `sweep --holder` naming yourself is a usage error pointing at
+/// `release --all`; naming an agent that holds nothing exits 0 and says so.
+#[test]
+fn sweep_holder_self_is_usage_error_and_empty_holder_says_so() {
+    let tmp = init_repo();
+    let me = pact(tmp.path(), "boss", &["lease", "sweep", "--holder", "boss"]);
+    assert_eq!(me.status.code(), Some(5), "{}", stderr_of(&me));
+    assert!(
+        stderr_of(&me).contains("release --all"),
+        "{}",
+        stderr_of(&me)
+    );
+
+    let none = pact(tmp.path(), "boss", &["lease", "sweep", "--holder", "ghost"]);
+    assert_ok(&none);
+    assert!(
+        stdout_of(&none).contains("ghost holds no lease"),
+        "{}",
+        stdout_of(&none)
+    );
+}
+
 /// pact-f4p: init wrote `.gitattributes` (the `merge=union` rule for the
 /// committed logs) but left it out of its own commit, so a fresh `pact init`
 /// reported a commit and left `?? .gitattributes` behind.

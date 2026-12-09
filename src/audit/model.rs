@@ -144,7 +144,10 @@ pub(in crate::audit) fn opens(kind: &str) -> bool {
 /// steal genuinely represents (pact-mqw.1). `displaced` is not here either — it
 /// is a feed row, and the `stolen` before it already did the closing.
 pub(in crate::audit) fn closes(kind: &str) -> bool {
-    matches!(kind, "released" | "force-released" | "expired")
+    matches!(
+        kind,
+        "released" | "force-released" | "expired" | "reclaimed"
+    )
 }
 
 /// Close `agent`'s open window on `path`, if it has one, recording the finished
@@ -335,7 +338,9 @@ pub(in crate::audit) fn reconstruct(
                         slot.ttl_assumed = false;
                     }
                 }
-            } else if closes(&e.kind) {
+            } else if closes(&e.kind) && (e.kind != "reclaimed" || e.displaced.is_some()) {
+                // Rows written before `reclaimed` named its holder carry no
+                // `displaced`; closing the sweeper's own window would be wrong.
                 // A force-released event is filed under the agent who forced
                 // it, not the one displaced — the opposite of `expired`,
                 // which lease.rs deliberately logs under the dead holder's

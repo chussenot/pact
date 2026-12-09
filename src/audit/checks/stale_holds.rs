@@ -156,6 +156,22 @@ mod tests {
         assert!(render_check(&r).contains("without a single renew"));
     }
 
+    /// A `reclaimed` row is filed under the sweeper and names the holder in
+    /// `displaced`; it must close the HOLDER's window as a recovery, not leave
+    /// it open or count it as an `expired` lapse (pact-6di.3).
+    #[test]
+    fn a_swept_holder_is_closed_as_reclaimed_not_expired() {
+        let tmp = with_log(&[
+            &ev_ttl("2026-08-01T10:00:00Z", "dead", "acquired", "a.rs", 2700),
+            r#"{"at":"2026-08-01T10:05:00Z","agent":"sweeper","kind":"reclaimed","path":"a.rs","ttl_secs":2700,"displaced":"dead"}"#,
+        ]);
+        let r = run_check(tmp.path(), Check::StaleHolds, None, false).unwrap();
+        assert_eq!(r.findings(), 0, "a 5 minute hold reclaimed is not stale");
+        assert_eq!(r.orphaned_closes, 0);
+        let s = crate::audit::summary(tmp.path(), None, false).unwrap();
+        assert_eq!(s.open_holds, 0, "the dead agent's window must be closed");
+    }
+
     /// The assertion that makes raising the default safe. Each hold is judged
     /// against the TTL IT recorded, so a hold taken under a short TTL stays a
     /// finding no matter what the binary is compiled with — and one taken under a

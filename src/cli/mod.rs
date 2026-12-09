@@ -485,6 +485,16 @@ pub(crate) enum LeaseAction {
         /// Also reclaim holds `lease ls` labels SUSPECT, not only lapsed ones.
         #[arg(long)]
         suspect: bool,
+        /// Reclaim EVERY lease this agent holds, live or lapsed, on your word
+        /// that it was stopped. Warns on stderr naming the agent displaced, as
+        /// `--steal` does; naming yourself is a usage error (use `lease
+        /// release --all`).
+        #[arg(long, value_name = "AGENT", conflicts_with = "suspect")]
+        holder: Option<String>,
+        /// With --holder: why, recorded in the row (e.g. "stopped at the usage
+        /// limit").
+        #[arg(long, requires = "holder")]
+        reason: Option<String>,
     },
     /// List active leases.
     Ls {

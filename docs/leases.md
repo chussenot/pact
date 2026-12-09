@@ -118,6 +118,7 @@ as its worst, and nothing in the log could separate them.
 pact lease sweep                 # holds past their own TTL
 pact lease sweep --suspect       # also holds whose holder has gone quiet
 pact lease sweep --suspect src/parser.rs
+pact lease sweep --holder fleet-f31 --reason "stopped at the usage limit"
 ```
 
 `sweep` reclaims on pact's own evidence rather than your word, and records that
@@ -127,6 +128,14 @@ silent. It refuses a hold whose holder still looks alive, and says so per path
 rather than silently doing nothing — an agent that swept nothing needs to know
 which of the two reasons applied. It never touches your own holds; `release` is
 for those.
+
+`sweep --holder <agent>` is the other kind: it reclaims **every** lease that agent
+holds, live or lapsed, on your word that it was stopped, because a holder killed
+seconds ago is not yet quiet for half its TTL. Same `reclaimed` row (with
+`displaced` naming the holder, and `--reason` in the detail), a stderr warning
+naming who was displaced, and path arguments still narrow it. Naming yourself is
+exit 5 — use `release --all`. A wrong name takes a live agent's paths, the same
+power as `release --force`.
 
 **Why `--suspect` exists, and why it is not the default.** Sweeping only expired
 holds is the safe case — such a hold is nobody's by the lease's own terms — but
