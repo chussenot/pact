@@ -822,9 +822,11 @@ pub fn ready(repo_root: &Path) -> Result<Ready> {
                 continue;
             }
             let on_branch = || rows.iter().filter(|e| e.branch.as_deref() == Some(branch));
-            let held = live.iter().any(|l| {
-                l.lease.branch.as_deref() == Some(branch)
-                    || on_branch().any(|e| e.agent == l.lease.agent)
+            // The holder's name only stands in when the lock recorded no branch: an
+            // orchestrator writes rows from every worktree and usually holds something.
+            let held = live.iter().any(|l| match l.lease.branch.as_deref() {
+                Some(b) => b == branch,
+                None => on_branch().any(|e| e.agent == l.lease.agent),
             });
             let released = on_branch()
                 .filter(|e| e.kind == "released")
