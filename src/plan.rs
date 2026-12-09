@@ -694,6 +694,204 @@ pub fn add(repo_root: &Path, bead: &str, from: &str, depends_on: &[String]) -> R
     Ok(added)
 }
 
+/// A merge verdict after which the branch is on the shared branch.
+const LANDED: [&str; 4] = [
+    "verified",
+    "landed-on-red",
+    "unverified",
+    "already-up-to-date",
+];
+
+/// A bead of the plan that can start: every dependency merged, no ledger row yet.
+#[derive(Debug, Serialize)]
+pub struct StartReady {
+    pub bead: String,
+    pub ready_since: String,
+    pub ready_secs: i64,
+}
+
+/// A branch whose work is released and that no landing `merged` row names.
+#[derive(Debug, Serialize)]
+pub struct Unmerged {
+    pub branch: String,
+    pub bead: String,
+    pub last_release: String,
+    pub waiting_secs: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Ready {
+    /// False when the ledger has no `merged` row: what has landed is unknown.
+    pub merge_state_known: bool,
+    pub ready_to_start: Vec<StartReady>,
+    pub finished_not_merged: Vec<Unmerged>,
+    /// The one `pact merge` line that lands `finished_not_merged` together.
+    pub merge_command: Option<String>,
+    pub notes: Vec<String>,
+}
+
+fn at_of(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|t| t.with_timezone(&chrono::Utc))
+}
+
+/// `pact plan ready`: two lists from the snapshot, the event log and the live
+/// leases. Read-only: no `.pact/` is created and no lease is swept.
+///
+/// What has merged comes only from `merged` rows (their `verdict` and
+/// `merged[].branch/bead`), never from the free-text `detail`.
+pub fn ready(repo_root: &Path) -> Result<Ready> {
+    let rows = crate::events::recent(repo_root, usize::MAX)?;
+    let now = chrono::Utc::now();
+    let mut notes = Vec::new();
+
+    let merged_rows: Vec<_> = rows.iter().filter(|e| e.kind == "merged").collect();
+    let merge_state_known = !merged_rows.is_empty();
+    let mut landed_branches = BTreeSet::new();
+    let mut landed_beads: BTreeMap<String, chrono::DateTime<chrono::Utc>> = BTreeMap::new();
+    for e in &merged_rows {
+        if !e.verdict.as_deref().is_some_and(|v| LANDED.contains(&v)) {
+            continue;
+        }
+        let Some(at) = at_of(&e.at) else { continue };
+        for mb in e.merged.iter().flatten() {
+            landed_branches.insert(mb.branch.as_str());
+            let bead = mb
+                .bead
+                .clone()
+                .or_else(|| crate::merge::bead_of_branch(&rows, &mb.branch));
+            if let Some(b) = bead {
+                let t = landed_beads.entry(b).or_insert(at);
+                *t = (*t).max(at);
+            }
+        }
+    }
+    if !merge_state_known {
+        notes.push("merge state unknown: no `merged` row in the event log, so nothing is listed as merged or as waiting to merge".into());
+    }
+
+    let mut ready_to_start = Vec::new();
+    if let Some(snap) = snapshot(repo_root) {
+        for (bead, deps) in snap.all_edges() {
+            if rows.iter().any(|e| e.bead.as_deref() == Some(bead))
+                || !deps.iter().all(|d| landed_beads.contains_key(d))
+            {
+                continue;
+            }
+            let added = snap
+                .additions
+                .iter()
+                .find(|a| a.bead == bead)
+                .and_then(|a| at_of(&a.at));
+            let merged_at = deps
+                .iter()
+                .filter_map(|d| landed_beads.get(d))
+                .max()
+                .copied();
+            let since = if deps.is_empty() {
+                added.or(at_of(&snap.at))
+            } else {
+                merged_at.max(added)
+            };
+            if let Some(since) = since {
+                ready_to_start.push(StartReady {
+                    bead: bead.into(),
+                    ready_since: since.to_rfc3339(),
+                    ready_secs: (now - since).num_seconds(),
+                });
+            }
+        }
+        ready_to_start.sort_by_key(|r| std::cmp::Reverse(r.ready_secs));
+    } else {
+        notes.push(format!("no plan snapshot at {SNAPSHOT_PATH}: run `pact plan lint <manifest>`; nothing to list as ready to start"));
+    }
+
+    let mut finished_not_merged = Vec::new();
+    if merge_state_known {
+        let live = crate::lease::peek(repo_root, false)?;
+        // The branch the command runs on is the shared one, not a piece of work.
+        let here = crate::repo::RepoContext::resolve(repo_root).branch();
+        let branches: BTreeSet<&str> = rows
+            .iter()
+            .filter(|e| e.bead.is_some() && e.kind != "merged")
+            .filter_map(|e| e.branch.as_deref())
+            .collect();
+        for branch in branches {
+            if here.as_deref() == Some(branch) || landed_branches.contains(branch) {
+                continue;
+            }
+            let on_branch = || rows.iter().filter(|e| e.branch.as_deref() == Some(branch));
+            let held = live.iter().any(|l| {
+                l.lease.branch.as_deref() == Some(branch)
+                    || on_branch().any(|e| e.agent == l.lease.agent)
+            });
+            let released = on_branch()
+                .filter(|e| e.kind == "released")
+                .filter_map(|e| at_of(&e.at))
+                .max();
+            let (Some(bead), Some(released), false) =
+                (crate::merge::bead_of_branch(&rows, branch), released, held)
+            else {
+                continue;
+            };
+            finished_not_merged.push(Unmerged {
+                branch: branch.into(),
+                bead,
+                last_release: released.to_rfc3339(),
+                waiting_secs: (now - released).num_seconds(),
+            });
+        }
+        finished_not_merged.sort_by_key(|u| std::cmp::Reverse(u.waiting_secs));
+    }
+    let merge_command = (!finished_not_merged.is_empty()).then(|| {
+        let names: Vec<_> = finished_not_merged
+            .iter()
+            .map(|u| u.branch.as_str())
+            .collect();
+        format!("pact merge {} --verify '<cmd>'", names.join(" "))
+    });
+    Ok(Ready {
+        merge_state_known,
+        ready_to_start,
+        finished_not_merged,
+        merge_command,
+        notes,
+    })
+}
+
+pub fn render_ready(r: &Ready) -> String {
+    use crate::lease::human_secs;
+    let mut out: Vec<String> = r.notes.iter().map(|n| format!("note: {n}")).collect();
+    if r.ready_to_start.is_empty() && r.finished_not_merged.is_empty() {
+        out.push("nothing ready to start, nothing waiting to merge".into());
+    }
+    if !r.ready_to_start.is_empty() {
+        out.push(format!("ready to start ({}):", r.ready_to_start.len()));
+        out.extend(
+            r.ready_to_start
+                .iter()
+                .map(|b| format!("  {}  ready {}", b.bead, human_secs(b.ready_secs))),
+        );
+    }
+    if !r.finished_not_merged.is_empty() {
+        out.push(format!(
+            "finished, not merged ({}):",
+            r.finished_not_merged.len()
+        ));
+        out.extend(r.finished_not_merged.iter().map(|u| {
+            format!(
+                "  {}  {}  released {} ago",
+                u.branch,
+                u.bead,
+                human_secs(u.waiting_secs)
+            )
+        }));
+        out.extend(r.merge_command.iter().map(|c| format!("  {c}")));
+    }
+    out.join("\n")
+}
+
 pub fn run(repo_root: &Path, manifest: &Path) -> Result<Report> {
     let text = std::fs::read_to_string(manifest)
         .with_context(|| format!("reading {}", manifest.display()))?;

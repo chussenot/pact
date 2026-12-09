@@ -221,6 +221,27 @@ along `--depends-on` edges of added beads like any other.
 is a usage error (exit 5). With no snapshot it fails and says to run `pact plan lint`
 first.
 
+### `pact plan ready`: what can start, and what is unmerged
+
+Read-only, from `.pact/plan.json`, the event log and the live leases; it creates no
+`.pact/`, sweeps no lease, and never reads `.beads/` or runs `bd`. Two lists, oldest
+first (both are in `--json`, with `merge_state_known` and `notes`):
+
+1. **Ready to start**: beads of the plan, additions included, whose dependencies have
+   all merged and that have no ledger row yet, with how long each has been ready
+   (since the last dependency merged; a bead with none, since it entered the plan).
+2. **Finished, not merged**: branches whose bead has ledger rows, hold no live lease
+   and have a `released` row, that no landing `merged` row names; the time is since
+   the last release. Beads outside the plan are included, the branch you run it from
+   is not, and the one `pact merge <branches> --verify '<cmd>'` line that lands them
+   together follows.
+
+"Merged" means a `merged` row (from `pact merge`) with verdict `verified`,
+`landed-on-red`, `unverified` or `already-up-to-date`; a reverted merge does not
+count. A ledger with no `merged` row says `merge state unknown`: list 2 is empty and
+only dependency-free beads can be ready, rather than guessing. With no snapshot, list
+1 is empty and a note says to run `plan lint`. An empty answer exits 0.
+
 ### Derive waves from the dependency graph, not by hand
 
 **A wave must be a dependency-free set.** Every entry's `depends_on` has to live in a

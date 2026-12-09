@@ -7785,3 +7785,180 @@ fn plan_add_refuses_a_duplicate_an_unknown_origin_and_a_missing_snapshot() {
         stderr_of(&out)
     );
 }
+
+// ------------------------------------------------ pact plan ready (pact-6di.9)
+
+/// One ledger row, as pact writes it, for the fields `plan ready` reads.
+fn ledger_row(at: &str, kind: &str, branch: &str, bead: Option<&str>) -> String {
+    serde_json::json!({
+        "at": at, "agent": format!("w-{branch}"), "kind": kind, "path": "f.rs",
+        "detail": null, "branch": branch, "bead": bead,
+    })
+    .to_string()
+}
+
+fn merged_row(at: &str, verdict: &str, branch: &str, bead: &str) -> String {
+    serde_json::json!({
+        "at": at, "agent": "orch", "kind": "merged", "verdict": verdict,
+        "merged": [{"branch": branch, "bead": bead}],
+    })
+    .to_string()
+}
+
+fn write_ledger(repo: &Path, rows: &[String]) {
+    std::fs::create_dir_all(repo.join(".pact")).unwrap();
+    std::fs::write(repo.join(".pact/events.jsonl"), rows.join("\n") + "\n").unwrap();
+}
+
+fn ready_json(repo: &Path) -> serde_json::Value {
+    let out = pact(repo, "orch", &["plan", "ready", "--json"]);
+    assert_ok(&out);
+    serde_json::from_str(&stdout_of(&out)).unwrap()
+}
+
+/// Both lists, oldest first: a bead added with `plan add` appears once its
+/// dependency merges, and a branch outside the plan still shows up unmerged.
+#[test]
+fn plan_ready_lists_startable_beads_and_unmerged_branches() {
+    let repo = handoff_repo();
+    let r = repo.path();
+    assert_ok(&pact(
+        r,
+        "orch",
+        &[
+            "plan",
+            "add",
+            "m-ddd",
+            "--from",
+            "m-aaa",
+            "--depends-on",
+            "m-bbb",
+        ],
+    ));
+    let mut rows = vec![
+        ledger_row(
+            "2026-01-01T00:00:00+00:00",
+            "acquired",
+            "br-aaa",
+            Some("m-aaa"),
+        ),
+        ledger_row("2026-01-01T01:00:00+00:00", "released", "br-aaa", None),
+        merged_row("2026-01-01T02:00:00+00:00", "verified", "br-aaa", "m-aaa"),
+        ledger_row(
+            "2026-01-01T03:00:00+00:00",
+            "acquired",
+            "br-bbb",
+            Some("m-bbb"),
+        ),
+        ledger_row("2026-01-01T05:00:00+00:00", "released", "br-bbb", None),
+        // Not in the plan, released earlier than br-bbb.
+        ledger_row(
+            "2026-01-01T03:00:00+00:00",
+            "acquired",
+            "br-zzz",
+            Some("m-zzz"),
+        ),
+        ledger_row("2026-01-01T04:00:00+00:00", "released", "br-zzz", None),
+        // A reverted merge did not land.
+        merged_row("2026-01-01T06:00:00+00:00", "reverted", "br-zzz", "m-zzz"),
+    ];
+    write_ledger(r, &rows);
+
+    let v = ready_json(r);
+    assert_eq!(v["merge_state_known"], true);
+    let start: Vec<_> = v["ready_to_start"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["bead"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        start,
+        ["m-ccc"],
+        "m-bbb has a ledger row, m-ddd waits on an unmerged bead"
+    );
+    assert_eq!(
+        v["ready_to_start"][0]["ready_since"],
+        "2026-01-01T02:00:00+00:00"
+    );
+    let wait: Vec<_> = v["finished_not_merged"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["branch"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        wait,
+        ["br-zzz", "br-bbb"],
+        "oldest release first, plan or not"
+    );
+    assert_eq!(
+        v["merge_command"],
+        "pact merge br-zzz br-bbb --verify '<cmd>'"
+    );
+    let human = stdout_of(&pact(r, "orch", &["plan", "ready"]));
+    assert!(
+        human.contains("pact merge br-zzz br-bbb --verify"),
+        "{human}"
+    );
+
+    // Landing br-bbb makes the added bead startable.
+    rows.push(merged_row(
+        "2026-01-01T07:00:00+00:00",
+        "landed-on-red",
+        "br-bbb",
+        "m-bbb",
+    ));
+    write_ledger(r, &rows);
+    let v = ready_json(r);
+    let start: Vec<_> = v["ready_to_start"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["bead"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        start,
+        ["m-ccc", "m-ddd"],
+        "oldest first: m-ccc has been ready since 02:00, m-ddd only since it was added"
+    );
+}
+
+/// No `merged` row means unknown, never a guess; no snapshot means a note.
+/// Neither creates `.pact/`.
+#[test]
+fn plan_ready_is_honest_about_what_it_cannot_know_and_writes_nothing() {
+    let bare = init_repo();
+    let out = pact(bare.path(), "orch", &["plan", "ready"]);
+    assert_ok(&out);
+    assert!(
+        stdout_of(&out).contains("no plan snapshot"),
+        "{}",
+        stdout_of(&out)
+    );
+    assert!(
+        !bare.path().join(".pact").exists(),
+        "a question created .pact/"
+    );
+
+    let repo = handoff_repo();
+    write_ledger(
+        repo.path(),
+        &[
+            ledger_row(
+                "2026-01-01T00:00:00+00:00",
+                "acquired",
+                "br-aaa",
+                Some("m-aaa"),
+            ),
+            ledger_row("2026-01-01T01:00:00+00:00", "released", "br-aaa", None),
+        ],
+    );
+    let v = ready_json(repo.path());
+    assert_eq!(v["merge_state_known"], false);
+    assert!(v["finished_not_merged"].as_array().unwrap().is_empty());
+    assert!(v["notes"][0]
+        .as_str()
+        .unwrap()
+        .contains("merge state unknown"));
+}

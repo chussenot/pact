@@ -58,3 +58,11 @@ pub(in crate::cli) fn run_plan_add(
     });
     Ok(())
 }
+
+/// `pact plan ready` — read-only; an empty answer is still exit 0.
+pub(in crate::cli) fn run_plan_ready(cwd: &Path, json: bool) -> Result<()> {
+    let root = repo::find_repo_root(cwd)?;
+    let ready = plan::ready(&root)?;
+    output::emit(json, &ready, plan::render_ready);
+    Ok(())
+}

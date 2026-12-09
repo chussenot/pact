@@ -14,8 +14,8 @@ use commands::run_mcp;
 use commands::run_ui;
 use commands::{
     run_agents, run_audit, run_completion, run_context_set, run_doctor, run_handoff, run_init,
-    run_lease, run_log, run_merge, run_msg, run_plan_add, run_plan_lint, run_watch, run_whoami,
-    AuditArgs,
+    run_lease, run_log, run_merge, run_msg, run_plan_add, run_plan_lint, run_plan_ready, run_watch,
+    run_whoami, AuditArgs,
 };
 
 /// `tui` renders the same activity feed `pact log` does and reaches for these
@@ -560,6 +560,15 @@ pub(crate) enum PlanAction {
         #[arg(long = "depends-on", value_name = "BEAD")]
         depends_on: Vec<String>,
     },
+    /// What can start now, and what is finished but not merged. Read-only.
+    ///
+    /// Answers from `.pact/plan.json` and the event log alone: first, beads
+    /// whose dependencies have all merged and that have no ledger row yet, with
+    /// how long each has been ready; then branches whose bead is released and
+    /// that no `merged` row landed, with the one `pact merge` line that lands
+    /// them together. Oldest first. A ledger with no `merged` row cannot say
+    /// what has landed, and says so instead of guessing.
+    Ready,
 }
 
 #[derive(Subcommand)]
@@ -708,6 +717,7 @@ pub(crate) fn subcommand_name(command: &Command) -> &'static str {
         Command::Plan { action } => match action {
             PlanAction::Lint { .. } => "plan lint",
             PlanAction::Add { .. } => "plan add",
+            PlanAction::Ready => "plan ready",
         },
         Command::Doctor { .. } => "doctor",
         // The shell is a closed enum clap already validated, so it cannot
@@ -782,6 +792,7 @@ pub(crate) fn run(cli: Cli) -> Result<i32> {
                 from,
                 depends_on,
             } => run_plan_add(&cwd, cli.json, &bead, &from, &depends_on).map(|()| 0),
+            PlanAction::Ready => run_plan_ready(&cwd, cli.json).map(|()| 0),
         },
         Command::Handoff {
             bead,
