@@ -16,7 +16,7 @@ rust = "latest"
 #
 # bd (beads), the issue tracker CLAUDE.md asks for (`bd prime`), at the version
 # this project develops against: the same pin as canary.yml's "pinned" leg.
-"github:gastownhall/beads" = "1.2.2"
+"github:gastownhall/beads" = "1.3.4"
 # cocogitto: `cog check` is CI's conventional-commit gate (ci.yml, `commits`), and
 # a commit cog cannot parse is silently missing from the changelog.
 "cargo:cocogitto" = "7.0.0"

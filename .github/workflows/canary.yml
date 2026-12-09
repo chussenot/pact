@@ -90,10 +90,10 @@ jobs:
           # install. Widest spread is worth having, but only across releases
           # that actually ship a binary.
           #
-          # 1.2.2 is the version this project develops against. When it stops
+          # 1.3.4 is the version this project develops against. When it stops
           # being that, change this line — and the leg is called "pinned"
           # precisely so the next reader knows a human chose it.
-          PINNED=1.2.2
+          PINNED=1.3.4
 
           # Stable releases only: a pre-release is not what a user installs.
           gh release list --repo gastownhall/beads --limit 100 --json tagName,isPrerelease \
