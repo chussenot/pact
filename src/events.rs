@@ -502,6 +502,13 @@ pub struct Event {
     ///
     /// Last in the struct so it never sits between fields whose bytes the hash
     /// covers, and so older rows serialize exactly as they did.
+    /// The `id` of the row that made this one happen, set only by the process
+    /// that knows it at write time (D13): `stolen` after an `expired`,
+    /// `displaced` after the `stolen` that caused it, `notified` and
+    /// `watch-delivery-failed` after the `released` or `force-released` that
+    /// triggered the delivery. Inferred causes are never written here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 }
@@ -1111,8 +1118,10 @@ fn stamp_context(repo_root: &Path, ev: &mut Event) {
 ///
 /// Infallible by signature: I/O errors are swallowed, because a logging
 /// failure must never break the lease operation that triggered it.
-pub fn append(repo_root: &Path, ev: &Event) {
-    let _ = append_bounded(repo_root, ev, MAX_LINES, KEEP_LINES);
+/// Returns the row's `id`, for a caller that writes a row it caused next;
+/// `None` when the append failed, which is never an error to the caller.
+pub fn append(repo_root: &Path, ev: &Event) -> Option<String> {
+    append_bounded(repo_root, ev, MAX_LINES, KEEP_LINES).ok()
 }
 
 /// The fallible body of [`append`], with the cap injected so tests don't have
@@ -1123,7 +1132,12 @@ pub fn append(repo_root: &Path, ev: &Event) {
 /// message store share. What is left here is the part that is only true of the
 /// event log: where the file is, its caps, and the invocation context every
 /// event carries.
-fn append_bounded(repo_root: &Path, ev: &Event, max_lines: usize, keep_lines: usize) -> Result<()> {
+fn append_bounded(
+    repo_root: &Path,
+    ev: &Event,
+    max_lines: usize,
+    keep_lines: usize,
+) -> Result<String> {
     let path = events_file(repo_root)?;
     let mut stamped = ev.clone();
     // Stamped HERE, in the one funnel every event of every kind passes
@@ -1142,8 +1156,10 @@ fn append_bounded(repo_root: &Path, ev: &Event, max_lines: usize, keep_lines: us
     stamp_context(repo_root, &mut stamped);
     // After the context, before the chain (D12): the id names everything the row
     // says, and the chain hash then covers the id.
-    stamped.id = Some(event_id(&stamped)?);
-    jsonl::append(&path, &stamped, Some((max_lines, keep_lines)))
+    let id = event_id(&stamped)?;
+    stamped.id = Some(id.clone());
+    jsonl::append(&path, &stamped, Some((max_lines, keep_lines)))?;
+    Ok(id)
 }
 
 /// Guards [`jsonl::append`]'s write path against its own trim: shared while

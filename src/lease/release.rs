@@ -223,14 +223,14 @@ fn release_relative(
         Err(e) => return Err(e).with_context(|| format!("removing {}", lock_path.display())),
     }
 
-    match &displaced {
+    let released_id = match &displaced {
         Some(holder) => {
             // Not `log_event`: `audit::reconstruct` needs the displaced
             // holder's own name to close THEIR window (pact-m7j.2.6) — this
             // event's own `agent` is the one who forced it, same asymmetry
             // as `expired`'s doc comment describes for the opposite case —
             // and `log_event` has no parameter for a second identity.
-            events::append(
+            let id = events::append(
                 repo_root,
                 &events::Event {
                     at: Utc::now().to_rfc3339(),
@@ -273,10 +273,11 @@ fn release_relative(
             );
             count_transition("force_released");
             record_hold(&existing, "force_released");
+            id
         }
         None => {
             record_hold(&existing, "released");
-            log_event(
+            let id = log_event(
                 repo_root,
                 agent,
                 "released",
@@ -294,8 +295,9 @@ fn release_relative(
                 None,
             );
             count_transition("released");
+            id
         }
-    }
+    };
 
     // pact-8qu: the release has already landed — lock removed, event written,
     // metric counted — before a single subscriber is looked up. That ordering
@@ -312,6 +314,7 @@ fn release_relative(
         &existing.agent,
         &relative,
         existing.content_hash.as_deref(),
+        released_id.as_deref(),
     );
     Ok(match displaced {
         Some(displaced) => ReleaseOutcome::ForceReleased { displaced },

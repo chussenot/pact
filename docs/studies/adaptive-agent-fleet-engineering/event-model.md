@@ -108,7 +108,8 @@ Set only where the process writing the row knows the cause.
 | Row | `cause` is the `id` of |
 |---|---|
 | `notified`, `watch-delivery-failed` | the `released` that triggered the delivery |
-| `stolen` | the `displaced` or `expired` row written just before it |
+| `stolen` | the `expired` row written just before it (a takeover) |
+| `displaced` | the `stolen` that overrode the live claim — written after it, so the link runs this way |
 | `acquired` after a `--wait` | the `waited` row |
 | `reclaimed` | the opening `acquired` of the hold it ended |
 | `merged` | the `acquired` of the merge mutex |

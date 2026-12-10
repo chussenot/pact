@@ -121,6 +121,22 @@ left             4 of 9 agent(s) said they were done
 A row without a field dates it to a pact that did not record it. That is never a
 finding.
 
+### `cause`: the row that made this one happen
+
+A row carries `cause`, the `id` of another row, only where the process writing it
+knows that row at write time. Nothing infers a cause and writes it back.
+
+| Row | `cause` is the `id` of |
+|---|---|
+| `notified`, `watch-delivery-failed` | the `released` or `force-released` that triggered the delivery |
+| `stolen` taking over a lapsed lease | the `expired` written just before it |
+| `displaced` | the `stolen` that overrode the live claim |
+
+`displaced` points at `stolen`, not the reverse: the steal is written first, on
+purpose (see `double-win`), so it cannot name a row that does not exist yet.
+Not yet linked: `reclaimed` to the `acquired` that opened the hold, `merged` to
+the merge mutex's `acquired`, and a `waited` row to the acquire that ended it.
+
 ## The checks
 
 ### `--check double-win`

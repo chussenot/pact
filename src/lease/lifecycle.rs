@@ -559,7 +559,7 @@ pub(super) fn acquire_inner(
                 // grouping by `kind` which "stolen" rows are routine reclaims: a
                 // reclaim is always preceded by an "expired" row for the same
                 // path, a `--steal` override never is.
-                log_event(
+                let expired = log_event(
                     repo_root,
                     &existing.agent,
                     "expired",
@@ -576,7 +576,7 @@ pub(super) fn acquire_inner(
                 // Reported as `stolen` by AcquireOutcome, so logged as "stolen"
                 // too — but the detail says *why*, because taking over a dead
                 // claim is not the same act as overriding a live one.
-                log_event(
+                log_caused(
                     repo_root,
                     agent,
                     "stolen",
@@ -589,6 +589,7 @@ pub(super) fn acquire_inner(
                     new_lease.ttl_secs,
                     new_lease.content_hash.clone(),
                     None,
+                    expired,
                 );
                 count_transition("expired");
                 record_hold(&existing, "expired");
@@ -688,7 +689,7 @@ pub(super) fn acquire_inner(
                 let (_, displaced_remaining) = age_and_remaining(&existing, now);
                 write_lease_atomic(&lock_path, &new_lease)?;
                 verify_own_lease(&lock_path, agent)?;
-                log_event(
+                let stolen = log_event(
                     repo_root,
                     agent,
                     "stolen",
@@ -727,7 +728,7 @@ pub(super) fn acquire_inner(
                 // "displaced" means a live claim was overridden. Keeping them
                 // apart lets a consumer grouping by `kind` tell a routine reclaim
                 // from a forced override without parsing prose.
-                log_event(
+                log_caused(
                     repo_root,
                     &existing.agent,
                     "displaced",
@@ -740,8 +741,11 @@ pub(super) fn acquire_inner(
                     // The DISPLACED holder's ttl: this row closes their window.
                     existing.ttl_secs,
                     None,
-                None,
-            );
+                    None,
+                    // D13: the steal is what displaced them; it is written first
+                    // (see above), so the cause can only point this way.
+                    stolen,
+                );
                 count_transition("displaced");
                 count_transition("stolen");
                 record_hold(&existing, "stolen");

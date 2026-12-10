@@ -8255,3 +8255,69 @@ fn an_expiry_carries_no_run_or_attempt_of_the_sweeper() {
     assert!(expired[0].get("attempt").is_none(), "{}", expired[0]);
     assert!(expired[0]["expired_at"].is_string());
 }
+
+/// D13: a row written because of another names it in `cause`, and only where
+/// the writer knows it — a delivery its release, a takeover its expiry, a
+/// displacement its steal.
+#[test]
+fn rows_caused_by_another_row_name_its_id() {
+    let Some(tmp) = git_repo("rows_caused_by_another_row_name_its_id") else {
+        return;
+    };
+    let repo = tmp.path();
+    assert_ok(&pact(repo, "setup", &["init", "--no-commit"]));
+
+    // A watched file changed under a lease: its release delivers a diff.
+    std::fs::write(repo.join("w.rs"), "a\n").unwrap();
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t.invalid"])
+            .args(args)
+            .current_dir(repo)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    };
+    git(&["add", "w.rs"]);
+    git(&["commit", "-qm", "w"]);
+    assert_ok(&pact(repo, "waiter", &["watch", "add", "w.rs"]));
+    assert_ok(&pact(repo, "holder", &["lease", "acquire", "w.rs"]));
+    std::fs::write(repo.join("w.rs"), "b\n").unwrap();
+    assert_ok(&pact(repo, "holder", &["lease", "release", "w.rs"]));
+    let released = rows_of_kind(repo, "released");
+    let notified = rows_of_kind(repo, "notified");
+    assert_eq!(notified.len(), 1, "{notified:?}");
+    assert_eq!(notified[0]["cause"], released[0]["id"]);
+
+    // An expired takeover: `stolen` names the `expired` written just before it.
+    assert_ok(&pact(
+        repo,
+        "dead",
+        &["lease", "acquire", "e.rs", "--ttl", "60s"],
+    ));
+    backdate(repo, "e.rs", 3600);
+    assert_ok(&pact(repo, "next", &["lease", "acquire", "e.rs"]));
+    let expired = rows_of_kind(repo, "expired");
+    let stolen = rows_of_kind(repo, "stolen");
+    assert_eq!(
+        stolen.last().unwrap()["cause"],
+        expired.last().unwrap()["id"]
+    );
+
+    // A live steal: `displaced` names the `stolen` that caused it.
+    assert_ok(&pact(repo, "live", &["lease", "acquire", "s.rs"]));
+    assert_ok(&pact(
+        repo,
+        "thief",
+        &["lease", "acquire", "s.rs", "--steal"],
+    ));
+    let stolen = rows_of_kind(repo, "stolen");
+    let displaced = rows_of_kind(repo, "displaced");
+    assert_eq!(displaced[0]["cause"], stolen.last().unwrap()["id"]);
+
+    // A row that caused nothing it knows of carries no cause.
+    for row in rows_of_kind(repo, "acquired") {
+        assert!(row.get("cause").is_none(), "{row}");
+    }
+}
