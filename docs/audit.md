@@ -120,7 +120,7 @@ The summary counts how many rows carry each new field, out of the rows it belong
 on, and how many agents said they left:
 
 ```
-fields recorded  id 120/412, run 0/412, attempt 0/412, holder_bead 3/5
+fields recorded  id 120/412, run 0/412, attempt 0/412, holder_bead 3/5, cause 2/9
 left             4 of 9 agent(s) said they were done
 ```
 
@@ -146,6 +146,13 @@ purpose (see `double-win`), so it cannot name a row that does not exist yet.
 `reclaimed` is not linked to the `acquired` that opened the hold. That row was
 written by another process, and its id is only known after the lock file is, so
 the lock cannot carry it without a second write on every acquire.
+
+The summary's `fields recorded` line counts `cause` too, over the rows that
+always know theirs: `notified`, `watch-delivery-failed`, `displaced`, `merged`,
+and a `waited` that ended in an acquire. `stolen` is left out because a live
+`--steal` correctly has none, and so is a timed-out wait, which nothing caused:
+counting either would read a right absence as a missing field. On pact's own
+log the first such line read `cause 5/17` — every row without one predates `id`.
 
 ## The checks
 

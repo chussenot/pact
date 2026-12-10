@@ -24,21 +24,21 @@ why, what it costs, and what evidence would reverse it.
 | D1 | pact stays a coordination runtime | Accepted |
 | D2 | recount stays offline, local-first and store-less | Accepted |
 | D3 | JSONL files remain the source of truth | Accepted |
-| D4 | The execution graph is derived, never persisted | Accepted |
+| D4 | The execution graph is derived, never persisted | Accepted — not built; conditionally deferred (see D4) |
 | D5 | Policies are advisory and deterministic before anything adaptive | Accepted |
 | D6 | Semantic analysis is optional and outside both binaries | Accepted |
 | D7 | Other agents are supported by declaration and a neutral ledger format | Deferred — until a second runtime exists |
 | D8 | Schemas evolve additively, with absence as a value | Recommended |
 | D9 | Instrumentation is a by-product, gated by the benchmark budget | Recommended |
 | D10 | Metrics are never shown to agents and never rank them | Accepted |
-| D11 | The task lifecycle stays in the tracker; pact records dispatch | Accepted |
-| D12 | Events get a durable, content-derived id (decision D) | Recommended — canonical form to settle before Phase 2 |
-| D13 | Recorded causes go in the ledger; inferred causes never do | Recommended |
+| D11 | The task lifecycle stays in the tracker; pact records dispatch | Accepted — the `dispatched` row is deferred (`pact-892`) |
+| D12 | Events get a durable, content-derived id (decision D) | Recommended — implemented in pact 0.19.0 |
+| D13 | Recorded causes go in the ledger; inferred causes never do | Recommended — implemented in pact 0.19.0 |
 | D14 | A recommendation becomes a default only at validation level 4 | Accepted |
 | D15 | No `closed` event; the tracker's export is the close (decision A) | Accepted |
 | D16 | `pact plan next` is a read-only ranking (decision B) | Deferred — Phase 3 |
 | D17 | No `pact verify`; the `merged` row is the verification record (decision C) | Accepted |
-| D18 | Git history is optional evidence for recount (decision E) | Deferred — Phase 1 |
+| D18 | Git history is optional evidence for recount (decision E) | Recommended — implemented in recount 0.4.0 |
 | D19 | The plan snapshot keeps no file lists | Accepted |
 
 ## D1 — pact stays a coordination runtime
@@ -118,6 +118,15 @@ facts.
 the expensive part and are already pruned by mtime (`recount/src/prune.rs`).
 
 **Reversal.** Same trigger as D3.
+
+**Status, 2026-12-10.** Not built. Phase 1 closed without it: each analysis
+that needs a join (plan edges for the critical path, transcript to ledger, git
+overlap) builds it in memory and is tested where it is used, so a graph module
+today would be a third copy of the plan join with no reader. It becomes worth
+building when a second analysis needs a join the first one built — concretely,
+dependency-guided attribution (Phase 4), or a question that crosses reports,
+such as which waits sat on the critical path. The decision above stands either
+way: whatever is built is derived per query and never persisted.
 
 ## D5 — Policies are advisory and deterministic before anything adaptive
 
@@ -250,6 +259,15 @@ and an explicit `pact` command for it becomes worth its ceremony.
 
 *Revised 2026-12-10: an earlier version had pact write `closed` and `verified`
 rows.*
+
+*Status after the Phase 2 audit, 2026-12-10: the `dispatched` row is deferred
+(`pact-892`), not withdrawn. The decision that pact, not the tracker, would
+record dispatch stands. Until the row exists recount reports
+`ready_to_first_observed_activity` and never a dispatch delay. The evidence that
+would bring it forward: a run in which a bead's first row is not its agent's
+first act — an orchestrator leasing on a worker's behalf — or an experiment
+that needs spawn latency or attempts per bead measured rather than estimated.
+The one run on pact 0.19 showed neither.*
 
 ## D12 — Events get a durable, content-derived id
 
@@ -528,6 +546,21 @@ Phase 0 tasks R2 and R3.
 
 **Reversal.** A harness with no readable transcript, in a fleet where
 pre-merge results matter to an experiment.
+
+*Revised after the Phase 2 audit, 2026-12-10: no `conflicts` count on `merged`.*
+The roadmap and the study had proposed one. `src/merge.rs` aborts a merge git
+cannot combine and writes no `merged` row ("A merge that lands nothing writes
+no row", above), so on the only row that exists the count is 0 by
+construction. Recording conflicts would take a new verdict on a new row, which
+every reader would have to learn not to count as a landing, and the evidence
+does not pay for that: one aborted attempt in five on the only run with
+`merged` rows, a textual conflict on `tests/cli.rs` that recount had already
+reported as a lease wait on that file, while the collisions that cost real
+runs merged cleanly with no conflict marker ([field-runs.md](../field-runs.md)).
+A failed attempt stays visible as a merge-mutex hold with no `merged` row,
+which recount reads. **Reopen** if aborted attempts recur across runs and a
+decision turns on why they failed (conflict, a failing commit hook, a dirty
+tree) — for instance whether `pact merge` should rebase first.
 
 ## D18 — Git history is optional evidence for recount
 

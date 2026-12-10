@@ -401,13 +401,22 @@ pub struct FieldCoverage {
     pub of: usize,
 }
 
+/// Whether `cause` belongs on this row: a kind written only as the consequence
+/// of a row the writer has just written or read.
+fn applies_cause(e: &Event) -> bool {
+    matches!(
+        e.kind.as_str(),
+        "displaced" | "notified" | "watch-delivery-failed" | "merged"
+    ) || (e.kind == "waited" && e.outcome.as_deref() == Some("acquired"))
+}
+
 /// Coverage of the fields Phase 2 added, each over the kinds it belongs on.
 /// A field whose kind never occurs in the window is left out: "0 of 0" says
 /// nothing a reader can use.
 fn field_coverage(events: &[(usize, Event)]) -> Vec<FieldCoverage> {
     type Applies = fn(&Event) -> bool;
     type Has = fn(&Event) -> bool;
-    let fields: [(&str, Applies, Has); 7] = [
+    let fields: [(&str, Applies, Has); 8] = [
         ("id", |_| true, |e| e.id.is_some()),
         ("run", |_| true, |e| e.run.is_some()),
         ("attempt", |_| true, |e| e.attempt.is_some()),
@@ -427,6 +436,11 @@ fn field_coverage(events: &[(usize, Event)]) -> Vec<FieldCoverage> {
             |e| e.kind == "merged" && e.verify_secs.is_some(),
             |e| e.verify_command.is_some(),
         ),
+        // Only the rows whose writer always knows the row that caused it (D13).
+        // A `stolen` row carries one for a takeover and never for a live
+        // `--steal`, and a `waited` that timed out caused by nothing: counting
+        // either would read a correct absence as a missing field.
+        ("cause", applies_cause, |e| e.cause.is_some()),
     ];
     fields
         .iter()
@@ -1134,6 +1148,13 @@ mod tests {
             r#"{"at":"2026-08-11T08:00:05Z","agent":"b","kind":"acquired","path":"q.rs","id":"0123456789abcdef","run":"r1","attempt":1}"#,
             r#"{"at":"2026-08-11T08:00:10Z","agent":"c","kind":"refused","path":"p.rs","holder":"a","holder_bead":"x-1a2"}"#,
             r#"{"at":"2026-08-11T08:01:00Z","agent":"b","kind":"left","count":1,"unread":0}"#,
+            // `cause` over the rows that always know theirs: a recorded wait
+            // names its acquire; a timed-out one and a live steal count for
+            // nothing either way.
+            r#"{"at":"2026-08-11T08:01:01Z","agent":"c","kind":"waited","path":"p.rs","outcome":"acquired","cause":"0123456789abcdef"}"#,
+            r#"{"at":"2026-08-11T08:01:02Z","agent":"d","kind":"waited","path":"p.rs","outcome":"timed-out"}"#,
+            r#"{"at":"2026-08-11T08:01:03Z","agent":"d","kind":"stolen","path":"q.rs"}"#,
+            r#"{"at":"2026-08-11T08:01:03Z","agent":"b","kind":"displaced","path":"q.rs"}"#,
         ]);
         let s = summary(tmp.path(), None, false).unwrap();
         let got: Vec<(&str, usize, usize)> = s
@@ -1144,17 +1165,19 @@ mod tests {
         assert_eq!(
             got,
             [
-                ("id", 1, 4),
-                ("run", 1, 4),
-                ("attempt", 1, 4),
-                ("holder_bead", 1, 1)
+                ("id", 1, 8),
+                ("run", 1, 8),
+                ("attempt", 1, 8),
+                ("holder_bead", 1, 1),
+                ("cause", 1, 2)
             ]
         );
         assert_eq!(s.agents_left, 1);
         let text = render_summary(&s);
-        assert!(text.contains("fields recorded  id 1/4"), "{text}");
+        assert!(text.contains("fields recorded  id 1/8"), "{text}");
+        assert!(text.contains("cause 1/2"), "{text}");
         assert!(
-            text.contains("1 of 3 agent(s) said they were done"),
+            text.contains("1 of 4 agent(s) said they were done"),
             "{text}"
         );
     }
