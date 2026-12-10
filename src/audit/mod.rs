@@ -478,6 +478,17 @@ pub struct CheckReport {
     /// `Event::chain_hash`'s doc comment for why a missing hash must not read
     /// as tampering.
     pub chain_untracked: usize,
+    /// `Check::ChainIntegrity` only: rows whose recorded `id` is not what it
+    /// recomputes to (D12) — the row was edited after it was written.
+    #[serde(default)]
+    pub id_breaks: Vec<crate::events::IdMismatch>,
+    /// `Check::ChainIntegrity` only: ids recomputed and compared.
+    #[serde(default)]
+    pub ids_checked: usize,
+    /// `Check::ChainIntegrity` only: ids on rows this build cannot reproduce
+    /// byte for byte (a newer pact's fields). Counted, never a finding.
+    #[serde(default)]
+    pub ids_unverifiable: usize,
     /// The **current** default TTL, for context only — *not* the threshold any
     /// finding was judged against. Each `Hold` carries its own `ttl_secs`, read from
     /// the event, so this field must never be used to re-derive a verdict: it moves
@@ -611,6 +622,7 @@ impl CheckReport {
         self.double_wins.len()
             + self.stale_holds.len()
             + self.chain_breaks.len()
+            + self.id_breaks.len()
             + self.concurrent_writes.len()
             + self.uncovered_commits.len()
             + self.cross_held_commits.len()
@@ -672,6 +684,9 @@ pub fn run_check_strict(
         double_wins: Vec::new(),
         stale_holds: Vec::new(),
         chain_breaks: Vec::new(),
+        id_breaks: Vec::new(),
+        ids_checked: 0,
+        ids_unverifiable: 0,
         chain_tracked: 0,
         chain_untracked: 0,
         ttl_secs: None,

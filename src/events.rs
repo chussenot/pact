@@ -1000,6 +1000,56 @@ pub fn verify_chain(numbered: &[(usize, Event)]) -> (Vec<ChainMismatch>, usize, 
     (mismatches, tracked, untracked)
 }
 
+/// One row whose recorded `id` is not what [`event_id`] computes from it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct IdMismatch {
+    pub line: usize,
+    pub agent: String,
+    pub kind: String,
+    pub recorded: String,
+    pub recomputed: String,
+}
+
+/// Recompute every recorded `id` over the RAW log (D12), returning the
+/// mismatches, how many ids were checked, and how many could not be.
+///
+/// A row is checked only when this build re-serializes it to its exact raw
+/// line. A row written by a newer pact carries fields this build drops on
+/// parse, so its recomputed id would differ through no fault of the row's:
+/// it is counted as unverifiable, never reported as a mismatch.
+pub fn verify_ids(repo_root: &Path) -> Result<(Vec<IdMismatch>, usize, usize)> {
+    let text = match std::fs::read_to_string(events_file_path(repo_root)) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let (mut mismatches, mut checked, mut unverifiable) = (Vec::new(), 0, 0);
+    for (i, raw) in text.lines().enumerate() {
+        let Ok(e) = serde_json::from_str::<Event>(raw) else {
+            continue;
+        };
+        let Some(recorded) = e.id.clone() else {
+            continue;
+        };
+        if serde_json::to_string(&e).ok().as_deref() != Some(raw) {
+            unverifiable += 1;
+            continue;
+        }
+        checked += 1;
+        let recomputed = event_id(&e)?;
+        if recomputed != recorded {
+            mismatches.push(IdMismatch {
+                line: i + 1,
+                agent: e.agent,
+                kind: e.kind,
+                recorded,
+                recomputed,
+            });
+        }
+    }
+    Ok((mismatches, checked, unverifiable))
+}
+
 /// Fill in the invocation context every event carries (pact-ler.1).
 ///
 /// Overwrites rather than filling only when absent: the caller constructing

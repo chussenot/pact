@@ -92,8 +92,8 @@ the summary and otherwise ignored.
 
 Every row written since 0.19 carries an `id`: 16 hex characters, plain FNV-1a 64
 over the row's own JSON with `id` and `chain_hash` left out. It is computed once,
-when the row is appended, and the chain hash covers it. It is never recomputed or
-backfilled, so a trim that renumbers every line leaves every id alone — refer to a
+when the row is appended, and the chain hash covers it. It is never rewritten or
+backfilled — `--check chain-integrity` recomputes it only to compare — so a trim that renumbers every line leaves every id alone — refer to a
 row by its id, and by its line number only when it has none.
 
 `run` and `attempt` come from `PACT_RUN` and `PACT_ATTEMPT`, declared by whoever
@@ -210,6 +210,13 @@ This is a different failure mode from a torn append (a truncated final line,
 already covered by `unparseable_lines`): a torn line fails to *parse* at all,
 where a tampered one parses fine and reads as ordinary history unless something
 recomputes its hash.
+
+The same check recomputes every recorded `id` and reports a row whose `id` no
+longer matches its content as an `ID MISMATCH`: the row was edited after it was
+written. Unlike the chain, an id is a property of the row alone, so a trim never
+breaks one. A row is compared only when this build re-serializes it to its exact
+raw line; a row written by a newer pact, carrying fields this build drops on
+parse, is counted as "not checkable here" and never reported.
 
 This is **strictly additive, not a change in what pact trusts**. `owner_of`,
 `actors`, `audit::summary` and every other existing reader still trust every

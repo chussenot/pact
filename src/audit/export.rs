@@ -371,6 +371,7 @@ const COMPARED: &[(&str, &str, Extract)] = &[
         "/chain_integrity/chain_breaks",
         Extract::Len,
     ),
+    ("id mismatches", "/chain_integrity/id_breaks", Extract::Len),
     (
         "concurrent writes",
         "/commit_correlation/concurrent_writes",

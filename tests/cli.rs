@@ -8321,3 +8321,40 @@ fn rows_caused_by_another_row_name_its_id() {
         assert!(row.get("cause").is_none(), "{row}");
     }
 }
+
+/// D12: `--check chain-integrity` recomputes every recorded id. An edited row
+/// is a finding; a row carrying a field this build does not know (a newer
+/// pact's) is counted as unverifiable, never accused.
+#[test]
+fn chain_integrity_recomputes_ids_and_spares_rows_from_a_newer_pact() {
+    let tmp = init_repo();
+    let repo = tmp.path();
+    assert_ok(&pact(repo, "ida", &["lease", "acquire", "x.rs"]));
+    assert_ok(&pact(repo, "ida", &["lease", "release", "x.rs"]));
+    let audit = |repo: &Path| {
+        let out = pact(
+            repo,
+            "a",
+            &["audit", "--check", "chain-integrity", "--json"],
+        );
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let clean = audit(repo);
+    assert_eq!(clean["ids_checked"], 2, "{clean}");
+    assert_eq!(clean["id_breaks"].as_array().unwrap().len(), 0);
+
+    let log = repo.join(".pact/events.jsonl");
+    let text = std::fs::read_to_string(&log).unwrap();
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    // Line 1: a hand edit. Line 2: an unknown field, as a newer pact writes.
+    lines[0] = lines[0].replace("\"x.rs\"", "\"y.rs\"");
+    lines[1] = lines[1].replacen('{', "{\"from_the_future\":1,", 1);
+    std::fs::write(&log, lines.join("\n") + "\n").unwrap();
+
+    let r = audit(repo);
+    let breaks = r["id_breaks"].as_array().unwrap();
+    assert_eq!(breaks.len(), 1, "{r}");
+    assert_eq!(breaks[0]["line"], 1);
+    assert_eq!(r["ids_checked"], 1);
+    assert_eq!(r["ids_unverifiable"], 1);
+}

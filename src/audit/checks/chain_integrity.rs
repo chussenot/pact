@@ -32,6 +32,10 @@ pub(in crate::audit) fn detect(
     report.chain_breaks = mismatches;
     report.chain_tracked = tracked;
     report.chain_untracked = untracked;
+    let (id_breaks, checked, unverifiable) = crate::events::verify_ids(repo_root)?;
+    report.id_breaks = id_breaks;
+    report.ids_checked = checked;
+    report.ids_unverifiable = unverifiable;
     Ok(())
 }
 
@@ -46,12 +50,16 @@ pub(in crate::audit) fn scope(r: &CheckReport, out: &mut Vec<String>) {
          by pact",
         r.chain_tracked, r.chain_untracked
     ));
+    out.push(format!(
+        "  {} id(s) recomputed, {} written by a newer pact and not checkable here",
+        r.ids_checked, r.ids_unverifiable
+    ));
 }
 
 /// What this check prints when it found nothing.
 pub(in crate::audit) fn clean() -> String {
-    "every chain-tracked line matches the line before it — no gap, edit or forgery \
-     detected in the tracked portion of the log"
+    "every chain-tracked line matches the line before it and every checkable id \
+     recomputes — no gap, edit or forgery detected in the tracked portion of the log"
         .to_string()
 }
 
@@ -64,6 +72,22 @@ pub(in crate::audit) fn findings(r: &CheckReport, out: &mut Vec<String>) {
         out.push(format!(
             "  expected chain_hash {}, found {}",
             m.expected, m.found
+        ));
+    }
+    for m in &r.id_breaks {
+        out.push(String::new());
+        out.push(format!("ID MISMATCH at line {}", m.line));
+        out.push(format!(
+            "  {} {}: recorded id {}, the row now hashes to {}",
+            m.agent, m.kind, m.recorded, m.recomputed
+        ));
+    }
+    if !r.id_breaks.is_empty() {
+        out.push(String::new());
+        out.push(format!(
+            "{} row(s) edited after they were written: the id names the row as it was\n\
+             appended, so a changed field changes the hash.",
+            r.id_breaks.len()
         ));
     }
     if !r.chain_breaks.is_empty() {
