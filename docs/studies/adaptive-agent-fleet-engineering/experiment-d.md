@@ -50,6 +50,12 @@ activity, usually a lease acquire — **not** a dispatch delay and not proof the
 handoff was used. A missing `read` row is unknown, not unread. A missing
 interval is missing, not zero. Idle time is never inferred.
 
+The send → activity interval is only comparable on an edge whose receiver was
+waiting for **that sender alone**. A receiver with two senders starts after the
+later one closes, so the earlier edge's interval includes the wait for the
+other sender, and the gap between the two measures the order they closed in,
+not the form of the handoff. The NicoloBros pilot below measured exactly that.
+
 ## Arms
 
 | Arm | The sender runs | Required |
@@ -140,6 +146,22 @@ edges into nb-a3s cannot be told apart. Both handoffs were long and specific;
 the free-text one carried its own sections for state, behaviour, remaining work
 and build notes. In a capable fleet the structure may be what free text
 already contains, which is the null hypothesis this experiment exists to test.
+
+Measured once the run had finished (`recount friction --json`, recount 0.4.1 at
+`01618a8`, `plan.handoffs`):
+
+| Edge | Form | Fields | Read by the receiver | First activity | Receiving bead |
+|---|---|---|---|---|---|
+| nb-fac → nb-a3s | free text | 0 | 624 s after the send | 622 s | verified on its first merge |
+| nb-5ng → nb-a3s | structured | 4 | 154 s | 152 s | (same bead) |
+| nb-a3s → nb-qol | structured | 4 | 22 s | 38 s | closed, no merge (verification only) |
+
+All three handoffs were read by their receiver. The 470 s between the two edges
+into nb-a3s is **send order, not form**: nb-fac closed first, and nb-a3s could
+not start until nb-5ng had closed too. Read naively, the table "shows" the
+structured arm four times faster. That is the confound the one-receiver-per-edge
+rule and the paragraph under the measures exist to prevent, and it is why this
+pilot supports no finding.
 
 ## What would change the protocol block
 
