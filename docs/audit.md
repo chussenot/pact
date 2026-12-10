@@ -90,11 +90,17 @@ the summary and otherwise ignored.
 
 ## Row identity, run and attempt, and the rows that end a wait, a read and a stay
 
-Every row written since 0.19 carries an `id`: 16 hex characters, plain FNV-1a 64
-over the row's own JSON with `id` and `chain_hash` left out. It is computed once,
-when the row is appended, and the chain hash covers it. It is never rewritten or
-backfilled — `--check chain-integrity` recomputes it only to compare — so a trim that renumbers every line leaves every id alone — refer to a
-row by its id, and by its line number only when it has none.
+Every row carries an `id` from the first release after 0.18.0 on: 16 hex
+characters, plain FNV-1a 64 over the row's own JSON with `id` and `chain_hash`
+left out. It is computed once, when the row is appended, and the chain hash
+covers it. It is never rewritten or backfilled — `--check chain-integrity`
+recomputes it only to compare — so a trim that renumbers every line leaves every
+id alone. Refer to a row by its id, and by its line number only when it has none.
+
+The same goes for every field and row in this section: 0.18.0 writes none of
+them. A development build made between 0.18.0 and the next release still stamps
+`pact_version: "0.18.0"` on rows that carry them, so tell what a row records by
+the fields it has, never by its `pact_version`.
 
 `run` and `attempt` come from `PACT_RUN` and `PACT_ATTEMPT`, declared by whoever
 spawns the agent, like `PACT_MODEL`. pact never guesses them; an invalid value is
@@ -107,7 +113,7 @@ Four facts that used to be inferred are now written by the command that knows th
 | `waited` | `lease acquire --wait`, once when the wait ends | `wait_secs`, `outcome` (`acquired` or `timed-out`), `holder`, `holder_bead`. The refusals its retries write are still there; this row says they were one wait |
 | `read` | `msg read`, `msg thread` | the first time an agent opens a message (`message_id`) or a thread (`thread`), with `count`. A repeat read writes nothing; a watch notice never counts; an MCP read never writes |
 | `left` | `lease release --all` | the agent says it is done: `count` released, `unread` mail. Not proof the process exited |
-| `expired_at` on `expired` | the sweep | when the lease ran out — acquire or renew plus ttl — where the row's own `at` is the sweep |
+| `expired_at` on `expired` | the sweep, or the acquire that took the lapsed lease over | when the lease ran out — acquire or renew plus ttl — where the row's own `at` is the sweep |
 | `holder_bead` on `refused` | the refusal | the bead the holder's note names |
 
 The summary counts how many rows carry each new field, out of the rows it belongs
@@ -132,7 +138,7 @@ knows that row at write time. Nothing infers a cause and writes it back.
 | `stolen` taking over a lapsed lease | the `expired` written just before it |
 | `displaced` | the `stolen` that overrode the live claim |
 | `waited` that ended in an acquire | the `acquired` (or `stolen`, `renewed`) that ended it |
-| `merged` | the merge mutex's `acquired` |
+| `merged` | the merge mutex's `acquired`, or its `renewed` when the mutex was still this agent's (after a revert) |
 
 `displaced` points at `stolen`, not the reverse: the steal is written first, on
 purpose (see `double-win`), so it cannot name a row that does not exist yet.

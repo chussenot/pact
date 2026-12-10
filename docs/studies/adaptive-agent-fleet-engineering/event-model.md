@@ -13,7 +13,7 @@ Phase 0, which changes recount only
 ([phase-0-implementation-spec.md](phase-0-implementation-spec.md)); the rows
 and fields below are Phase 2.
 
-Revised 2026-12-11: the `closed` and `verified` rows and the `declared` field
+Revised 2026-12-10: the `closed` and `verified` rows and the `declared` field
 are withdrawn, and the `id` format is decided.
 
 Baseline: `Event` in `src/events.rs` and `Record` in `src/msg.rs`, pact 0.18.0.

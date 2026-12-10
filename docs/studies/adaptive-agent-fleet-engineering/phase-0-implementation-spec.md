@@ -34,7 +34,7 @@ In scope:
    was obtained, over what population, and what it cannot tell.
 
 The scope is nine tasks, R1–R9, and stays nine. The hardening pass of
-2026-12-11 added requirements to those tasks and added none.
+2026-12-10 added requirements to those tasks and added none.
 
 **Phase 0 changes no pact runtime code.** Every code task is in recount. The
 only pact changes are documentation, and they were made with this
