@@ -36,10 +36,11 @@ why, what it costs, and what evidence would reverse it.
 | D13 | Recorded causes go in the ledger; inferred causes never do | Recommended — implemented in pact 0.19.0 |
 | D14 | A recommendation becomes a default only at validation level 4 | Accepted |
 | D15 | No `closed` event; the tracker's export is the close (decision A) | Accepted |
-| D16 | `pact plan next` is a read-only ranking (decision B) | Deferred — Phase 3 |
+| D16 | `pact plan next` is a read-only ranking (decision B) | Accepted — implemented in Phase 3A, without `dispatched` (D20) |
 | D17 | No `pact verify`; the `merged` row is the verification record (decision C) | Accepted |
 | D18 | Git history is optional evidence for recount (decision E) | Recommended — implemented in recount 0.4.0 |
 | D19 | The plan snapshot keeps no file lists | Accepted |
+| D20 | Phase 3 splits: advisory scheduling without dispatch (3A), dispatch-dependent scheduling only on evidence (3B) | Accepted, 2026-12-10 |
 
 ## D1 — pact stays a coordination runtime
 
@@ -267,7 +268,8 @@ record dispatch stands. Until the row exists recount reports
 would bring it forward: a run in which a bead's first row is not its agent's
 first act — an orchestrator leasing on a worker's behalf — or an experiment
 that needs spawn latency or attempts per bead measured rather than estimated.
-The one run on pact 0.19 showed neither.*
+The one run on pact 0.19 showed neither. D20 adds two more, from Phase 3A's
+lease-based in-flight estimate.*
 
 ## D12 — Events get a durable, content-derived id
 
@@ -468,10 +470,10 @@ nothing, writes nothing, bypasses no dependency and overrides no lease.
 
 | | |
 |---|---|
-| Reads | `.pact/plan.json`; the ledger (`merged`, `dispatched`, `context`); live leases through `lease::peek`; optionally a manifest for declared files |
-| Order | Longest remaining dependent chain first; then oldest ready; then id |
-| Bounded by | `policy.concurrency-cap`, when set, minus attempts in flight |
-| Never offered | A bead with an unlanded dependency; a bead already dispatched and not ended |
+| Reads | `.pact/plan.json`; the ledger (`merged`, `context`, and the `acquired` rows that name a live lease's bead); live leases through `lease::peek`; optionally a manifest for declared files |
+| Order | Candidates with no declared file under a live lease first (with a manifest); then longest remaining dependent chain; then oldest ready; then id |
+| Bounded by | `policy.concurrency-cap`, when set, minus attempts in flight **estimated from live leases** (D20) |
+| Never offered | A bead with an unlanded dependency; a bead with any ledger row. A bead given to an agent that has not yet written a row **is** offered: without `dispatched` nothing records it (D20) |
 
 Each candidate, as `--json` prints it:
 
@@ -479,10 +481,12 @@ Each candidate, as `--json` prints it:
 |---|---|
 | `bead`, `rank` | The candidate and its position |
 | `ready_since`, `ready_secs` | From `plan::ready` |
-| `blocked_by` | Empty for a candidate; listed for near-ready beads under `--all` |
+| `blocked` | Top level, not per candidate: every bead of the plan with no ledger row and an unlanded dependency, with the dependencies it waits on. Always listed; there is no `--all` |
 | `held` | Declared files currently leased, with holder and remaining time; only with `--manifest` |
 | `reasons` | The rules that placed it, as strings: `critical-path: 4 dependents downstream`, `ready 31m` |
-| `missing` | What could not be evaluated: `no manifest: file overlap unknown`, `no dispatched rows: in-flight count estimated from leases` |
+| `dependents`, `chain` | Unlanded beads downstream, and the longest chain of them: the ranking key |
+| `within_cap` | Inside the slots the cap leaves; `null` with no cap |
+| `missing` | What could not be evaluated for this candidate: `no manifest entry for this bead`. The top level's `missing` holds the rest: `no manifest: file overlap unknown`, `no dispatched rows: in-flight attempts estimated from live leases`, each absent policy |
 
 The top level of the JSON carries `"advisory": true`, so a consumer cannot
 mistake the ranking for an instruction.
@@ -492,11 +496,13 @@ version: no validated evidence exists to compute either, and a number without
 one would be read as one.
 
 **How an orchestrator uses it.** Call it when a slot frees up; take the first
-candidate with an empty `held`; spawn the agent; record it with `pact plan
-dispatch`. The orchestrator may ignore the order, and what it did instead is
-visible in the `dispatched` rows.
+candidate with an empty `held`; spawn the agent, whose first act is to acquire.
+The orchestrator may ignore the order; what it did instead is visible in the
+`acquired` rows that follow. *(Revised 2026-12-10: this said "record it with `pact
+plan dispatch`", which is deferred — D20.)*
 
-**Consequences for recount.** None beyond reading `dispatched` and `policy.*`.
+**Consequences for recount.** Reading `policy.*`; `dispatched` only if D20's 3B
+is ever opened.
 
 **Tests.** Ranking as a pure function of snapshot and ledger, table-driven;
 the invariant "a question must not mutate" — it creates no `.pact/` and
@@ -629,6 +635,57 @@ the orchestrator passes the manifest, and says so when it does not.
 
 **Reversal.** An analysis that needs intended-versus-actual footprint and
 cannot get the manifest. None is planned.
+
+## D20 — Phase 3 splits: advisory scheduling without dispatch, and dispatch only on evidence
+
+**Context.** The roadmap made Phase 3 depend on Phase 2's `dispatched` row, "to
+count attempts in flight", and its definition of done named `plan dispatch`.
+The Phase 2 audit deferred `dispatched` and `pact plan dispatch` (`pact-892`)
+because no run showed `ready_to_first_observed_activity` misleading. Kept as
+written, Phase 3 could not start without reversing that decision on no evidence.
+
+**What each Phase 3 capability needs.**
+
+| Capability | Grounded in | Needs `dispatched`? |
+|---|---|---|
+| Ready set, dependency-aware order, reasons, `blocked` | `.pact/plan.json`, `merged` rows | No |
+| Critical path, ready age, `policy.dispatch-max` flag | Plan edges, `merged` times, snapshot and addition times | No |
+| Lease overlap with `--manifest` (P5) | Live leases, the manifest | No |
+| Policy reporting | `context` rows | No |
+| Age thresholds on `plan ready` (P6) | `released` and `merged` rows | No |
+| Bead in doctor's fleet liveness; retry budget (P7, P8) | Leases, `acquired` rows, `attempt` | No |
+| Concurrency cap (P4) | Live leases name each attempt's bead once it has acquired | Only for the window between spawn and first acquire |
+| Exact in-flight count; spawn latency; dispatch delay; attempts that never acquired | — | **Yes** |
+
+**Decision.** **3A** is everything in the first seven rows, built on records pact
+already writes. The cap counts distinct unlanded beads named by a live lease's
+`acquired` row, and says every time that it is an estimate and what it misses: an
+agent spawned that has not yet acquired. **3B** is the last row, and is not
+scheduled. It is proposed only when a concrete case shows the estimate
+insufficient. The evidence that would open it is that which reopens `pact-892`:
+
+- a run in which `plan next` offered a bead already given to an agent that had not
+  yet acquired, and two agents worked it;
+- a run whose realised concurrency, read from holds, exceeded its
+  `policy.concurrency-cap` because of spawn-to-acquire lag;
+- a run in which a bead's first row is not its agent's first act (an orchestrator
+  leasing on a worker's behalf);
+- an experiment that needs spawn latency or attempts per bead measured, not
+  estimated (T4, Q5, R8).
+
+**Consequences.** No new event, no new flag on `acquire`. Phase 3's definition of
+done changes from "a wave run with `plan next`, `plan dispatch` and `merge`" to
+"with `plan next` and `merge`". Experiments A and B lose `dispatched` from their
+instrumentation and gain a stated limitation instead (the study, §14). An
+orchestrator that wants the cap to hold must have each worker acquire as its
+first act (`docs/fleet-patterns.md`).
+
+**Cost.** Between spawning an agent and its first acquire, the cap is
+under-counted and that agent's bead is still offered. The window is the agent's
+start-up: on `2026-12-10-p2fleet`, each worker's first row was its own acquire,
+within three seconds of its wave's others.
+
+**Reversal.** Any item in the list above, observed.
 
 ## Rejected alternatives
 

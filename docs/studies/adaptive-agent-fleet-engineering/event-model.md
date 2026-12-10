@@ -222,10 +222,10 @@ No new kind. `context` rows with reserved key prefixes:
 | `run` | run id | recount (run boundaries) |
 | `experiment` | experiment id | recount (grouping) |
 | `arm` | arm name | recount (comparison) |
-| `policy.concurrency-cap` | integer | `plan next` |
-| `policy.dispatch-max` | duration | `plan next`, `doctor` |
-| `policy.merge-lag-max` | duration | `plan ready` |
-| `policy.retry-max` | integer | `plan next` |
+| `policy.concurrency-cap` | integer | `plan next`; recount (policy in force) |
+| `policy.dispatch-max` | duration | `plan next`, `plan ready`; recount |
+| `policy.merge-lag-max` | duration | `plan ready`; recount |
+| `policy.retry-max` | integer | `doctor` (`retry budget`); recount |
 | `fleet-state` | `running`, `paused` | exists in the starter vocabulary; recount should exclude a declared pause from the ready-to-activity interval |
 
 `concurrency-cap` already exists in `docs/fleet-patterns.md` as a descriptive

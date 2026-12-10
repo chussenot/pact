@@ -1055,9 +1055,10 @@ high-variance and no paper above reports a variance we can borrow. **Recorded**:
 | Experimental | 2, 4, 8, 12 |
 | Independent | `policy.concurrency-cap` |
 | Dependent | Run wall-clock, verified tasks, re-touch rate, coordination overhead ratio, tokens per verified task |
-| Instrumentation | `dispatched`, recount reading `merged`; token accounting |
+| Instrumentation | `policy.concurrency-cap` and `experiment`/`arm` context rows; recount reading `merged` and the policy in force; token accounting. Realised concurrency is read from holds, not from `dispatched` (D20) |
 | Success | A curve with intervals; a knee located to within one step. Success is the measurement, not a particular shape |
 | Confounders | Task coupling (run on two plans: wide-independent and deeply coupled); orchestrator latency; rate limits; model mix |
+| Limitation without `dispatched` | The cap bounds attempts that have acquired. A worker spawned but not yet holding is uncounted, so the realised concurrency can briefly exceed the cap. Report realised concurrency from holds beside the cap set, per arm; a run whose realised value exceeds its cap is evidence for D20's 3B |
 
 #### B — Dependency-aware scheduling
 
@@ -1065,10 +1066,10 @@ high-variance and no paper above reports a variance we can borrow. **Recorded**:
 |---|---|
 | Hypothesis | P1+P2 shortens critical-path duration and removes `started-before-dependency`, against hand-drawn waves |
 | Control | Waves assigned by phase of work, dispatched in listed order |
-| Experimental | Waves by longest path (`docs/plan.md`), dispatch from `pact plan next` |
+| Experimental | Waves by longest path (`docs/plan.md`), next spawn chosen from `pact plan next` |
 | Independent | Dispatch policy |
-| Dependent | Critical-path duration, dispatch delay, rework attributed to missing inputs |
-| Instrumentation | `dispatched`, `plan next` |
+| Dependent | Critical-path duration, `ready_to_first_observed_activity` (dispatch delay is not measurable without `dispatched`), rework attributed to missing inputs |
+| Instrumentation | `plan next`; the orchestrator records which candidate it took. The `dispatched` row is not required (D20): both arms carry the same spawn-to-first-act lag, so it inflates the delay in each without favouring either |
 | Success | Critical path shorter with non-overlapping intervals, verified tasks not lower |
 | Confounders | Plan quality; a hidden dependency the plan omits hurts both arms differently |
 
@@ -1153,7 +1154,7 @@ flowchart LR
 | 3 | Token accounting; `recount friction --compare` | recount | 1 | M | Unlocks cost metrics and every experiment |
 | 4 | `id`, `run`, `attempt` on every event | pact | 2 | S | Prerequisite for every recorded edge and for comparing runs reliably |
 | 5 | `read`, `left`, `waited` by-product rows; `expired_at`; merge provenance | pact | 2 | M | Inferences become measurements at zero cost to agents |
-| 6 | `dispatched` + `pact plan next` with P2–P4 | pact | 2–3 | M | First advisory policies; makes Experiments A and B runnable |
+| 6 | `pact plan next` with P2–P5 and `policy.*` rows (3A); `dispatched` only on evidence (D20) | pact | 3 | M | First advisory policies; makes Experiments A and B runnable under the revised protocol |
 | 7 | Execution graph as an explicit internal model; `recount graph` | recount | 1 | L | Do when the second analysis needs it |
 | 8 | Git as optional evidence: re-touch and overlap | recount | 1 | M | Rework candidates; never required |
 | 9 | Structured handoff fields | pact | 2 | S | Gated on Experiment D |

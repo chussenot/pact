@@ -19,16 +19,24 @@ until that is true.
 **Status, 2026-12-10 (Phase 1 closure and Phase 2 audit).** Phases 0 to 2 are
 merged and released. Phase 1 is **closed** against its definition of done,
 with the [acceptance record](#phase-1-acceptance-record) below; the two recount
-commits that closed it are on `cc/zen-knuth-fgolc0` and take effect when that
-branch merges. Phase 2 is complete except `dispatched`, deferred on purpose.
+commits that closed it merged in recount PR #23. Phase 2 is complete except `dispatched`, deferred on purpose.
 Phase 3 has not started.
+
+**Status, 2026-12-10 (Phase 3 split).** Phase 3 is split by D20 into 3A, without
+dispatch instrumentation, and 3B, only on evidence. 3A is implemented on pact
+`feat/phase-3a-advisory-scheduling` and recount `feat/policy-in-force`, not yet
+merged or released; its definition of done also needs a real wave and one run
+each of Experiments A and B, so Phase 3A (below)
+is not complete.
 
 | Phase | Released in | Merged as |
 |---|---|---|
 | 0 and 1 | recount 0.4.0 | recount PRs #19, #21 |
-| 2, recount's side | recount 0.4.1 | recount PR #20; aborted merges and removed worktrees in PR #22, unreleased |
+| 2, recount's side | recount 0.4.1 | recount PR #20; aborted merges and removed worktrees in PR #22 |
 | 2 | pact 0.19.0 | pact PR #42 and its predecessors |
-| 1, closure | — | recount `cc/zen-knuth-fgolc0`: 9f7afae, 4784e2c |
+| 1, closure | recount 0.5.0, tagged; release workflow did not publish | recount PR #23 |
+| 2, audit | pact 0.20.0, tagged; release workflow did not publish | pact PR #43 |
+| 3A | — | pact `feat/phase-3a-advisory-scheduling`, recount `feat/policy-in-force` |
 
 A development build stamps the version it was cut from, so tell what a row
 records by its fields, never by `pact_version` (`docs/audit.md`).
@@ -240,25 +248,51 @@ no finding.
 
 **Goal.** The orchestrator is told what could start next, and why.
 
-| Change | Where | Effort |
-|---|---|---|
-| `pact plan next` as specified in D16: ready set, dependency-aware order, reasons, missing information | `src/plan.rs`, `src/cli/commands/plan.rs` | M |
-| Read `policy.*` context rows: `concurrency-cap`, `dispatch-max`, `merge-lag-max`, `retry-max` | `src/events.rs` | S |
-| Lease-aware: with `--manifest`, mark candidates whose declared files are held (D19) | `src/plan.rs` | S |
-| Age thresholds on `plan ready`'s unmerged list | `src/plan.rs` | S |
-| Name the bead in `doctor`'s fleet-liveness line; flag attempts over `policy.retry-max` | `src/doctor.rs` | S |
-| Expose `plan next` over the read-only MCP server | `src/mcp.rs` | S |
+**Split, 2026-12-10 (D20).** Phase 3 depended on Phase 2's `dispatched`, which
+the Phase 2 audit deferred. Every capability below except an exact in-flight
+count is grounded in rows pact already writes, so Phase 3 is two increments:
+**3A**, built, and **3B**, which exists only if evidence asks for it.
+
+### Phase 3A — Advisory scheduling without dispatch instrumentation
+
+| Change | Where | Effort | State |
+|---|---|---|---|
+| `pact plan next` (D16): ready set, order, reasons, `blocked`, `missing`; ranking a pure function | `src/plan.rs` (`rank`, `next`), `src/cli/` | M | Done |
+| Read `policy.*` context rows: `concurrency-cap`, `dispatch-max`, `merge-lag-max`, `retry-max`; absent is reported, never defaulted | `src/events.rs` (`Policies`) | S | Done |
+| Lease-aware: with `--manifest`, a candidate whose declared files are held goes last, holder named (P5, D19) | `src/plan.rs` | S | Done |
+| Concurrency cap (P4) over attempts in flight **estimated from live leases**, stated as an estimate | `src/plan.rs` | S | Done |
+| Age thresholds on `plan ready`: `over_dispatch_max`, `over_merge_lag_max` (P3, P6) | `src/plan.rs` | S | Done |
+| Name the bead in `doctor`'s fleet-liveness line; `retry budget` check against `policy.retry-max` (P7, P8) | `src/doctor.rs` | S | Done |
+| `pact_plan_next` on the read-only MCP server; manifest confined to the repository | `src/mcp.rs` | S | Done |
+| recount reports the policy in force, its history and its provenance | recount `src/friction/policy.rs` | S | Done |
 
 | | |
 |---|---|
-| recount changes | Read `policy.*` rows so a report states the policy in force |
-| Documentation | `docs/plan.md`, `docs/cli.md`, `docs/fleet-patterns.md` |
+| Documentation | `docs/plan.md`, `docs/cli.md`, `docs/fleet-patterns.md`, `docs/mcp.md`, `docs/tui.md`; recount `docs/friction.md`, `docs/cli.md` |
 | New events | None; policies are `context` rows |
-| CLI changes | `pact plan next` |
-| Tests | Ranking as a pure function, table-driven; no mutation — no `.pact/` created, no lease swept; without a manifest the output says overlap is unknown |
-| Dependencies | Phase 2 (`dispatched`, to count attempts in flight) |
-| Risks | A cap set too low costs wall-clock and nobody notices without Experiment A. Advice is taken for instruction |
-| Done when | An orchestrator can run a wave with `plan next`, `plan dispatch` and `merge` alone, and Experiments A and B have each been run once |
+| CLI changes | `pact plan next [--manifest <file>] [--limit N]`; two fields on `plan ready --json`; a `retry budget` doctor check |
+| Tests | `rank` table-driven (order, chain, cap, overlap, cycles, absent and invalid policies); `plan next` writes nothing, sweeps no expired lease and answers the same twice; MCP byte-identical with the new tool; doctor names the bead and the retry budget |
+| Dependencies | Phase 2's `attempt` and `context` rows. Not `dispatched` |
+| Risks | The in-flight estimate misses an agent between spawn and first acquire: its bead is still offered and the cap under-counts. Advice is taken for instruction. A cap set too low costs wall-clock and nobody notices without Experiment A |
+| Done when | (1) All of the above merged and released. (2) An orchestrator has run one real wave choosing its spawns from `plan next` and landing them with `merge`, and recount reported that run's policy. (3) Experiments A and B have each been run once under the revised protocol in the study, §14 |
+
+**Status, 2026-12-10.** (1) is merged on a branch, not released. (2) is not met:
+the planner was validated on a NicoloBros follow-up plan
+(`docs/plan-next-validation.md` in that repository), scripted, not a wave of
+real agents. (3) is not met: neither experiment has been run. **Phase 3A is
+not complete.**
+
+### Phase 3B — Dispatch-dependent scheduling (not scheduled)
+
+| Would add | Needs |
+|---|---|
+| An exact in-flight count for the cap | `dispatched` |
+| Spawn latency; dispatch delay as measured instead of `ready_to_first_observed_activity` | `dispatched` |
+| Attempts that were spawned and never acquired | `dispatched` |
+
+Opened only by the evidence listed in D20, which also reopens `pact-892`. Until
+then the cost is stated in every `plan next` answer, and an orchestrator that has
+each worker acquire as its first act keeps the window to the agent's start-up.
 
 No daemon, no spawning, no reassignment: `plan next` answers a question and
 exits.
@@ -299,7 +333,7 @@ recorded result, approved by a person.
 | 5 | Token accounting; `--compare` | 1 | recount | M | 4 |
 | 6 | `id`, `run`, `attempt` | 2 | pact | S | — |
 | 7 | `left`, `read`, `waited`, `expired_at`, merge provenance | 2 | pact | M | 6 |
-| 8 | `dispatched`, then `plan next` | 2–3 | pact | M | 6 |
+| 8 | `plan next` and policy rows (3A); `dispatched` only on evidence (3B, D20) | 3 | pact | M | 6 |
 | 9 | Git evidence; progress and stall | 1 | recount | M | 2 |
 | 10 | Execution graph, explicit | 1 | recount | L | 9 |
 | 11 | Structured handoff | 2 | pact | S | Experiment D |
