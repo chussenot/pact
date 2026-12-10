@@ -283,6 +283,13 @@ took** — `correlated_by_head` and `correlated_by_time` in `--json`, and a line
 text output. A check that got quietly less precise would be worse than one that stayed
 imprecise.
 
+**A hold covers its path and everything under it.** A lease on `.beads/` or
+`src/render/` is credited with the commits to files inside it, by the rule
+`pact watch` already uses for a directory subscription, so `src/render` does not
+cover `src/renderer.rs`. Before, paths were compared for equality: the hold on
+`.beads/` that the protocol recommends always read as read-only, and a commit
+under a directory another agent held was never a cross-held finding.
+
 Measured on the quern run (37 agents, one worktree each), the first fleet whose log
 carries the field: **154 holds correlated by range, 3 by window.** Each agent records
 its own worktree's HEAD, which is what makes the range per-agent and therefore worth
@@ -309,8 +316,10 @@ having — 111 distinct heads across the run, and 59 of 62 agents saw more than 
   window audited — a path nobody has ever leased is a different question
   ("is this file even under pact's protocol") this check does not try to
   answer, since most of a real repository is never leased at any given
-  moment and flagging all of it would be pure noise. `--json`'s
-  `uncovered_commits`.
+  moment and flagging all of it would be pure noise. The cost is real: in one
+  fleet run an agent edited and committed a file it never leased, and because
+  nobody else ever leased it either, the check said nothing (`pact-0vv`).
+  `--json`'s `uncovered_commits`.
 - **A cross-held commit** — a commit that fell inside a hold, but a hold held by
   a **different agent** than the one that made the commit. A finding, and a
   louder one than an uncovered commit: committing where nobody held the path
@@ -644,6 +653,14 @@ the observed storms were 33, 20, 14, 13 and 8 refusals while ordinary resolved
 contention sat at **1**. There is a wide empty band between them, so any threshold
 inside it gives the same answer — which is the argument for having one rather than
 tuning it.
+
+**A wait inside `acquire --wait` is not polling.** The command retries on its own
+and each retry is a refusal row, so a compliant agent used to leave exactly the
+storm this check flags. From pact 0.19 the command also writes one `waited` row
+when it ends, and the refusals by the same agent on the same path inside that
+row's window (`wait_secs` back from the row, plus one second) are left out. A log written before
+`waited` rows existed is still read by its refusals alone, and an agent that
+re-runs `acquire` by hand is still a storm.
 
 `chaos-ghost` is excluded. That is [`scripts/chaos.sh`](testing.md) planting a stale
 lease, and its failed acquire is a rail firing correctly; counting it would credit
