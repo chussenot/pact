@@ -10,6 +10,26 @@ reasoning a commit subject cannot.
 [conventional commits]: https://www.conventionalcommits.org/
 
 - - -
+## 0.19.0 - 2026-12-10
+#### Features
+- (**audit**) chain-integrity recomputes row ids (D12) - (b8c9e9b) - Clement Hussenot
+- (**events**) cause on waited and merged rows (D13) - (e44d309) - Clement Hussenot
+- (**events**) record the row that caused a row (D13) - (571d968) - Clement Hussenot
+- (**events**) phase 2 coordination instrumentation - (eadbc7d) - Clement Hussenot
+- (**handoff**) optional structured fields --state --evidence --remaining --accept - (18048f9) - Clement Hussenot
+#### Bug Fixes
+- (**events**) phase 2 rows say what happened in four more cases - (6a2433f) - Clement Hussenot
+- (**events**) no sweeper run or attempt on expired and displaced rows - (f6e0713) - Clement Hussenot
+#### Documentation
+- (**studies**) phase 0-2 status, deferred dispatch, and the release boundary - (3e019bd) - Clement Hussenot
+- (**studies**) resolve fleet study decisions and specify phase 0 - (859ca6a) - Clement Hussenot
+- Phase 0 specification - (39e155e) - Clement Hussenot
+- Add a studies for pact and recount - (1a35e2f) - Clement Hussenot
+#### Miscellaneous Chores
+- (**pact**) coordination and tracker logs for phase 2 - (7897bbe) - Clement Hussenot
+
+- - -
+
 ## 0.18.0 - 2026-12-09
 #### Features
 - (**audit**) report how many handoffs were read - (52a714e) - Clement Hussenot
