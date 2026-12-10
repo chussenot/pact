@@ -430,10 +430,16 @@ cost lands only on the rare path that needed a third candidate at all. See
   nothing detects the divergence itself, because each process only ever sees its
   own environment. If you run a mixed fleet, the symptom is two agents editing one
   file while both hold "the" lease.
-- **A bare repository cloned into a directory named `.git`** inverts the
-  bare-detection heuristic: the common dir's *name* is what distinguishes "inside
-  a checkout" from "bare", so `…/foo/.git` as a bare repo would be read as a main
-  worktree at `…/foo`. Pathological, and not worth code to detect.
+- **A bare repository in a directory named `.git`** (worktrunk's layout) has the
+  name of a checkout's gitdir, so the name alone reads as a main worktree.
+  Resolution therefore also reads `core.bare` from the common dir's `config`: when
+  it is `true`, the placement is `common-gitdir` and state stays at
+  `<project>/.pact/`.
+- **Bare layouts cannot commit the logs.** In both bare shapes the state dir is
+  outside every checkout, so `.pact/events.jsonl` and `.pact/messages.jsonl` can
+  never be `git add`ed. `pact doctor` says so on the two `survives a clone` checks
+  and names the remedy: archive them with `pact audit --export` into a path you do
+  commit.
 - **A worktree literally named `modules`** (`.git/worktrees/modules`) classifies as
   a submodule, because the marker scan is lexical. Equally pathological.
 
