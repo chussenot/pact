@@ -703,3 +703,41 @@ within three seconds of its wave's others.
 | A generic correlation id, `parent_event_id`, `schema_version` | D8, D12 | Typed keys and `pact_version` already answer the questions |
 | A per-run ledger cap now | — | Needs run identity first; the current cap stays and is reported |
 | An experiment harness inside pact or recount | D14 | The tool under evaluation must not run its own evaluation |
+
+## D21 — Telemetry correlates; the ledger records
+
+**Context.** A local SigNoz receives pact's traces and metrics and Claude Code's
+metrics, logs and (beta) traces. The question was whether telemetry should feed
+scheduling or recount, and which identifiers join it to the ledger. Measured on
+2026-12-10 with Claude Code 2.1.341 and pact 0.21.0:
+
+| Observation | Consequence |
+|---|---|
+| No `OTEL_*` variable reaches a Claude Code tool shell, from `settings.json` or from the spawner's environment | pact under an agent exports only when it reads its configuration after the shell starts: a mise `[env]` block through the shim |
+| `session.id` on pact spans equals Claude Code's, but every subagent reports its parent's | session joins a run to its conversation, not a worker to its transcript |
+| With Claude Code tracing on, each tool shell receives a W3C `TRACEPARENT`; Claude Code's `claude_code.tool` span carries `agent_id`, the id in `subagents/agent-<id>.jsonl` | pact adopting `TRACEPARENT` nests its root span under that tool span: `pact.agent` → `agent_id` is exact |
+| Claude Code prompt and response attributes arrive as `<REDACTED>` by default | content stays out unless `OTEL_LOG_USER_PROMPTS` / `OTEL_LOG_TOOL_DETAILS` are set; they are not |
+
+**Decision.**
+
+1. **SigNoz is an exploration and correlation layer, never a source of record.**
+   `.pact/events.jsonl` stays authoritative for coordination, transcripts for
+   execution detail, git for landing. Nothing a scheduling decision depends on is
+   read from telemetry: `plan next` never queries a collector.
+2. **pact exports identifiers that already exist, nothing new.** `pact.run` and
+   `pact.attempt` on the root span (span-only, so no per-run metric series), and
+   the adopted `TRACEPARENT`. No new id, no new event.
+3. **recount gains no OpenTelemetry dependency and reads no collector** (D2 holds:
+   offline, store-less). A telemetry-derived figure, if ever wanted, enters
+   recount as an exported file it is handed, with `kind` no stronger than the
+   join that produced it.
+4. **Telemetry-derived insight reaches scheduling only as an explicit `policy.*`
+   context row** set by a person or orchestrator, and under the ladder in Phase 4.
+
+**Cost.** A worker's pact spans need two settings at once: the shims first on
+`PATH` (for pact's endpoint) and Claude Code tracing on (for the parent). Without
+the second, pact still exports but starts its own trace.
+
+**Reversal.** A scheduling question that the ledger and transcripts cannot answer
+and a trace can, shown on a real run; then the field moves into the ledger, not
+the scheduler into the collector.

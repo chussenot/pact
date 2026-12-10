@@ -265,6 +265,8 @@ count is grounded in rows pact already writes, so Phase 3 is two increments:
 | Name the bead in `doctor`'s fleet-liveness line; `retry budget` check against `policy.retry-max` (P7, P8) | `src/doctor.rs` | S | Done |
 | `pact_plan_next` on the read-only MCP server; manifest confined to the repository | `src/mcp.rs` | S | Done |
 | recount reports the policy in force, its history and its provenance | recount `src/friction/policy.rs` | S | Done |
+| `stalled`: plan beads started, not landed, no live lease, no unmerged branch, with `attempt` against `policy.retry-max` | `src/plan.rs` | S | Done, on `feat/plan-next-stalled` |
+| Telemetry joinable to a run and a transcript: `pact.run` / `pact.attempt` on the root span; adopt `TRACEPARENT` (D21) | `src/main.rs`, `src/otel.rs` | S | Done, on `feat/plan-next-stalled` |
 
 | | |
 |---|---|
@@ -276,7 +278,10 @@ count is grounded in rows pact already writes, so Phase 3 is two increments:
 | Risks | The in-flight estimate misses an agent between spawn and first acquire: its bead is still offered and the cap under-counts. Advice is taken for instruction. A cap set too low costs wall-clock and nobody notices without Experiment A |
 | Done when | (1) All of the above merged and released. (2) An orchestrator has run one real wave choosing its spawns from `plan next` and landing them with `merge`, and recount reported that run's policy. (3) Experiments A and B have each been run once under the revised protocol in the study, §14 |
 
-**Status, 2026-12-10.** (1) is merged on a branch, not released. (2) is not met:
+**Status, 2026-12-10, late.** (1) is met for the rows marked Done: merged and
+released in pact 0.21.0 and recount 0.6.0 tags (recount's 0.6.0 binaries are not
+published: its release build failed installing `musl-tools`). The `stalled` and
+telemetry rows are on `feat/plan-next-stalled`, unreleased. (2) is not met:
 the planner was validated on a NicoloBros follow-up plan
 (`docs/plan-next-validation.md` in that repository), scripted, not a wave of
 real agents. (3) is not met: neither experiment has been run. **Phase 3A is
@@ -322,6 +327,37 @@ recorded result, approved by a person.
 | Risks | Cost of repeated runs; small samples over-read — the command refuses to state level 4 below its run count |
 | Done when | One policy has gone from a recommendation to a recorded trial to a documented level-4 result, in either direction. A refuted recommendation counts |
 
+### Phase 4 preparation (no code)
+
+What exists for Phase 4 before any of the above is built, and what each step
+of the loop reads:
+
+| Loop step | Evidence available now | Missing |
+|---|---|---|
+| 1. Observe | ledger, transcripts, git; SigNoz traces and Claude Code tokens per `agent_id` (D21) | a run where telemetry was on from the first spawn |
+| 2. Reconstruct | `recount friction`, per run | runs split by fleet, not by silence: a run today also takes in the orchestrator's interactive work |
+| 3. Bottlenecks | findings by category, `plan next`'s `stalled`, age flags | a concurrency curve: no two comparable runs at different sizes |
+| 4. Hypothesis | written by hand, in the study | — |
+| 5–6. Recommend, validate | `pact context set policy.*` by a person | recommendations as structured JSON |
+| 7–8. Compare, record | — | the experiment workload and `recount experiment` |
+| 9–10. Promote, re-compare | `context` rows keep history and provenance (recount's policy report) | an L4 result |
+
+**First hypothesis on record, level L1–L2.** Across the fleet runs in pact's
+ledger, worker execution is short against run wall time: on `2026-12-09` six
+workers of 6–9 minutes each ran one after another although peak concurrency
+reached 3; on `2026-12-10-p2fleet` four workers finished within eight minutes and
+integration took the rest. Mechanism proposed: wall time is bound by the
+orchestrator's dispatch and integration, not by agent count. Not attributed (L3):
+the runs are not split at fleet boundaries and no run was designed to test it.
+It is what Experiment A must be able to falsify, so its arms hold dispatch and
+merge procedure fixed and vary only the cap.
+
+**Experiment record.** Each trial is two context rows before the first spawn,
+`experiment=<id>` and `arm=<name>`, plus the `policy.*` rows of the arm, so the
+ledger alone says which run belongs to which arm. Telemetry adds token cost per
+`agent_id` when tracing was on; a run without it reports tokens from transcripts
+or as unknown, never estimated from the other arm.
+
 ## Priorities
 
 | Rank | Item | Phase | Repo | Effort | Depends on |
@@ -353,4 +389,5 @@ recorded result, approved by a person.
 - A third transcript connector before a second harness is in real use.
 - A neutral ledger format before a second coordination runtime exists.
 - An OpenTelemetry pipeline. OpenTelemetry is a cross-check for R8 and a
-  possible export target later, never pact's event model.
+  correlation layer (D21), never pact's event model, and never read by
+  `plan next` or by recount.
