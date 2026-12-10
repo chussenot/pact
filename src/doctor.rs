@@ -88,6 +88,7 @@ pub fn checks(root: &Path) -> DoctorReport {
     worktree_checks(&ctx, &mut checks);
     checks.push(attribution_check(&ctx));
     checks.push(fleet_liveness_check(root));
+    checks.push(retry_budget_check(root));
 
     // Warns rather than fails, and the detail carries the argument rather than
     // just the verdict: an ignored event log is not broken, it is a repository
@@ -660,8 +661,27 @@ fn fleet_liveness_check(root: &Path) -> DoctorCheck {
         .filter_map(|e| e.holder_silent_secs)
         .max()
         .unwrap_or(0);
-    let names: std::collections::BTreeSet<&str> =
-        absent.iter().map(|e| e.lease.agent.as_str()).collect();
+    // Named with the bead its `acquired` row recorded, so the operator knows
+    // which work to re-dispatch, not only which process went quiet.
+    let rows = crate::events::recent(root, usize::MAX).unwrap_or_default();
+    let names: std::collections::BTreeSet<String> = absent
+        .iter()
+        .map(|e| {
+            let bead = rows
+                .iter()
+                .rev()
+                .find(|r| {
+                    r.kind == "acquired"
+                        && r.agent == e.lease.agent
+                        && r.path.as_deref() == Some(e.lease.path.as_str())
+                })
+                .and_then(|r| r.bead.as_deref());
+            match bead {
+                Some(b) => format!("{} ({b})", e.lease.agent),
+                None => e.lease.agent.clone(),
+            }
+        })
+        .collect();
     DoctorCheck {
         name,
         ok: true,
@@ -691,6 +711,70 @@ fn fleet_liveness_check(root: &Path) -> DoctorCheck {
                 )
             }
         ),
+    }
+}
+
+/// Beads whose recorded `attempt` exceeds `policy.retry-max` (P8).
+///
+/// Reads the `attempt` field `PACT_ATTEMPT` stamps; a bead whose rows carry none
+/// has an unknown attempt count and is reported as such, never as attempt 1.
+/// Warns, never fails: the advice is to split a bead that keeps failing, not to
+/// dispatch it again, and pact enforces neither.
+fn retry_budget_check(root: &Path) -> DoctorCheck {
+    let name = "retry budget";
+    let rows = crate::events::recent(root, usize::MAX).unwrap_or_default();
+    let policy = crate::events::Policies::of_rows(&rows);
+    let p = &policy.retry_max;
+    let Some(max) = p.parsed else {
+        let detail = match (&p.value, &p.invalid) {
+            (Some(v), Some(why)) => format!("policy.retry-max = {v:?} ignored: {why}"),
+            _ => "policy.retry-max not set: no retry budget to check \
+                  (`pact context set policy.retry-max <n>`)"
+                .to_string(),
+        };
+        return DoctorCheck {
+            name,
+            ok: true,
+            warn: p.invalid.is_some(),
+            detail,
+        };
+    };
+    let mut attempts: std::collections::BTreeMap<&str, Option<u32>> = Default::default();
+    for r in &rows {
+        if let Some(b) = r.bead.as_deref() {
+            let a = attempts.entry(b).or_insert(None);
+            *a = (*a).max(r.attempt);
+        }
+    }
+    let over: Vec<String> = attempts
+        .iter()
+        .filter_map(|(b, a)| {
+            a.filter(|&n| u64::from(n) > max)
+                .map(|n| format!("{b} (attempt {n})"))
+        })
+        .collect();
+    let unknown = attempts.values().filter(|a| a.is_none()).count();
+    let unknown_note = if unknown > 0 {
+        format!(
+            " {unknown} bead(s) carry no attempt (PACT_ATTEMPT unset), so their count is unknown."
+        )
+    } else {
+        String::new()
+    };
+    DoctorCheck {
+        name,
+        ok: true,
+        warn: !over.is_empty(),
+        detail: if over.is_empty() {
+            format!("no bead past policy.retry-max {max}.{unknown_note}")
+        } else {
+            format!(
+                "{} bead(s) past policy.retry-max {max}: {}. A bead that keeps failing is \
+                 usually mis-scoped: split it rather than dispatch it again.{unknown_note}",
+                over.len(),
+                over.join(", ")
+            )
+        },
     }
 }
 
@@ -2085,7 +2169,15 @@ mod tests {
 
         // Both hold, both go quiet: identical to pact until git is consulted.
         lease::acquire(root, "busy", "busy.rs", 4, false, None).unwrap();
-        lease::acquire(root, "parked", "parked.rs", 4, false, None).unwrap();
+        lease::acquire(
+            root,
+            "parked",
+            "parked.rs",
+            4,
+            false,
+            Some("pact-x1y: parked work".into()),
+        )
+        .unwrap();
         // Only one of them is actually working. The sleep is git's, not pact's:
         // commit timestamps are second-granular, so a commit in the same second
         // as the acquire can sort before it.
@@ -2108,8 +2200,8 @@ mod tests {
             check.detail
         );
         assert!(
-            check.detail.contains("parked"),
-            "the agent to go and check on must be named: {}",
+            check.detail.contains("parked (pact-x1y)"),
+            "the agent to go and check on must be named, with its bead: {}",
             check.detail
         );
         assert!(
@@ -2118,6 +2210,52 @@ mod tests {
              false positive this check exists to avoid: {}",
             check.detail
         );
+    }
+
+    /// P8: a bead past `policy.retry-max` is named; without the policy there is
+    /// nothing to check, and a bead with no `attempt` is unknown, never attempt 1.
+    #[test]
+    fn retry_budget_names_beads_past_policy_retry_max() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join(".pact")).unwrap();
+        let rows = |extra: &str| {
+            format!(
+                "{{\"at\":\"2026-01-01T00:00:00Z\",\"agent\":\"w\",\"kind\":\"acquired\",\"path\":\"a\",\"bead\":\"b-1\",\"attempt\":3}}\n\
+                 {{\"at\":\"2026-01-01T00:00:00Z\",\"agent\":\"w\",\"kind\":\"acquired\",\"path\":\"a\",\"bead\":\"b-2\",\"attempt\":1}}\n\
+                 {{\"at\":\"2026-01-01T00:00:00Z\",\"agent\":\"w\",\"kind\":\"acquired\",\"path\":\"a\",\"bead\":\"b-3\"}}\n{extra}"
+            )
+        };
+        let write =
+            |extra: &str| std::fs::write(root.join(".pact/events.jsonl"), rows(extra)).unwrap();
+        let policy = |v: &str| {
+            format!("{{\"at\":\"2026-01-01T00:00:00Z\",\"agent\":\"o\",\"kind\":\"context\",\"context_key\":\"policy.retry-max\",\"context_value\":\"{v}\"}}\n")
+        };
+
+        write("");
+        let c = retry_budget_check(root);
+        assert!(c.ok && !c.warn, "{}", c.detail);
+        assert!(
+            c.detail.contains("policy.retry-max not set"),
+            "{}",
+            c.detail
+        );
+
+        write(&policy("2"));
+        let c = retry_budget_check(root);
+        assert!(c.ok && c.warn, "{}", c.detail);
+        assert!(c.detail.contains("b-1 (attempt 3)"), "{}", c.detail);
+        assert!(!c.detail.contains("b-2"), "{}", c.detail);
+        assert!(
+            c.detail.contains("1 bead(s) carry no attempt"),
+            "{}",
+            c.detail
+        );
+
+        write(&policy("many"));
+        let c = retry_budget_check(root);
+        assert!(c.ok && c.warn, "{}", c.detail);
+        assert!(c.detail.contains("ignored"), "{}", c.detail);
     }
 
     /// Nothing held, nothing to say — and no `git log` spawned to say it.

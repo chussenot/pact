@@ -170,6 +170,21 @@ fn every_tool_call_leaves_the_repository_byte_identical() {
     std::fs::create_dir(repo.join(".beads")).unwrap();
     std::fs::write(repo.join(".beads/issues.jsonl"), b"{\"id\":\"decoy\"}\n").unwrap();
 
+    // A plan whose second bead declares the leased file, so `pact_plan_next`
+    // has a ranking and a lease overlap to report.
+    std::fs::write(
+        repo.join("plan.jsonl"),
+        "{\"id\":\"b-one\",\"wave\":0,\"files\":[\"src/one.rs\"],\"depends_on\":[]}\n\
+         {\"id\":\"b-two\",\"wave\":0,\"files\":[\"src/api.rs\"],\"depends_on\":[]}\n",
+    )
+    .unwrap();
+    assert!(
+        pact(repo, "planner", &["plan", "lint", "plan.jsonl"])
+            .status
+            .success(),
+        "setup: plan lint failed"
+    );
+
     let before = coordination_state(repo);
     assert!(
         before.keys().any(|k| k.contains("api.rs")),
@@ -196,12 +211,22 @@ fn every_tool_call_leaves_the_repository_byte_identical() {
             // of addition that could start creating `.pact/` on a read.
             call(7, "pact_audit_summary", serde_json::json!({})),
             call(8, "pact_audit_summary", serde_json::json!({"since": "30d"})),
+            call(
+                9,
+                "pact_plan_next",
+                serde_json::json!({"manifest": "plan.jsonl", "limit": 5}),
+            ),
+            call(
+                10,
+                "pact_plan_next",
+                serde_json::json!({"manifest": "../outside.jsonl"}),
+            ),
         ],
     );
 
     assert_eq!(code, 0, "stdin EOF must be a clean exit");
-    // Eight requests, one notification: eight responses.
-    assert_eq!(responses.len(), 8, "got {responses:#?}");
+    // Ten requests, one notification: ten responses.
+    assert_eq!(responses.len(), 10, "got {responses:#?}");
 
     let by_id = |id: u64| {
         responses
@@ -215,7 +240,16 @@ fn every_tool_call_leaves_the_repository_byte_identical() {
     // Pinned so a tool cannot be added without the read-only proof below covering
     // it: the byte-identical assertion is what makes a new tool safe, and an
     // unpinned count would let one slip in untested.
-    assert_eq!(by_id(2)["result"]["tools"].as_array().unwrap().len(), 6);
+    assert_eq!(by_id(2)["result"]["tools"].as_array().unwrap().len(), 7);
+
+    // The plan, ranked: the bead whose declared file is leased comes last.
+    let next = &by_id(9)["result"]["structuredContent"];
+    assert_eq!(next["advisory"], true, "{next:#?}");
+    assert_eq!(next["candidates"][0]["bead"], "b-one");
+    assert_eq!(next["candidates"][1]["bead"], "b-two");
+    assert_eq!(next["candidates"][1]["held"][0]["agent"], "worker-a");
+    // A manifest outside the repository is refused, as a tool error.
+    assert_eq!(by_id(10)["result"]["isError"], true);
 
     // The lease we planted, seen through MCP: holder, path and note.
     let leases = &by_id(3)["result"]["structuredContent"]["leases"];

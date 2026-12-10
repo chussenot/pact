@@ -36,7 +36,7 @@ pub(super) use log::run_log;
 pub(super) use mcp::run_mcp;
 pub(super) use merge::run_merge;
 pub(super) use msg::run_msg;
-pub(super) use plan::{run_plan_add, run_plan_lint, run_plan_ready};
+pub(super) use plan::{run_plan_add, run_plan_lint, run_plan_next, run_plan_ready};
 #[cfg(feature = "ui")]
 pub(super) use ui::run_ui;
 pub(super) use watch::run_watch;

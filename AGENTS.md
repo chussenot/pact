@@ -51,8 +51,9 @@ cp -rf source dest          # NOT: cp -r source dest
 
 If you cannot run shell commands but you do have MCP, this repository can serve
 pact's observation surface: a build with `--features mcp` exposes `pact mcp
-serve`, whose six tools report leases, an agent's inbox, one message thread,
-doctor checks, an audit summary and the event log. Reading a message or thread
+serve`, whose seven tools report leases, an agent's inbox, one message thread,
+doctor checks, an audit summary, the event log and an advisory ranking of what
+could start next. Reading a message or thread
 through MCP does **not** mark it read, so the recipient still owes it a look
 and the sender will still see it as undelivered. Every mutation — acquiring or
 releasing a lease, sending a message, marking one read — goes through the pact

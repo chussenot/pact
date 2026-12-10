@@ -1,13 +1,13 @@
 ---
 title: MCP server (read-only)
-description: The optional MCP server's six tools, and why none of them can write.
+description: The optional MCP server's seven tools, and why none of them can write.
 audience: integrators
 ---
 
 # MCP server (read-only)
 
 `pact mcp serve` exposes pact's **observation** surface over the Model Context
-Protocol on stdio. It answers six questions about coordination state and can
+Protocol on stdio. It answers seven questions about coordination state and can
 change none of it.
 
 Off by default, twice over: it needs a build with the `mcp` feature, and even
@@ -106,9 +106,9 @@ job. `pact_lease_list` uses the non-sweeping read instead, so an expired lease
 can still be reported here after the CLI would have swept it. A dashboard
 polling every few seconds must not be quietly reclaiming other agents' paths.
 
-## The six tools
+## The seven tools
 
-All six are read-only, and each says so twice: in the first words of its
+All seven are read-only, and each says so twice: in the first words of its
 description, and as machine-readable [tool
 annotations](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)
 a client can filter on without reading prose.
@@ -140,6 +140,7 @@ description.
 | `pact_doctor` | is this repository's pact setup healthy | `pact doctor --json` |
 | `pact_events_tail` | what has happened, newest last | `pact log --json` |
 | `pact_audit_summary` | aggregates over the whole history: contention, hold-time distribution, per-agent activity | `pact audit --json` |
+| `pact_plan_next` | which ready beads to start, ranked, with reasons, policies and what is unknown | `pact plan next --json` |
 
 Arguments:
 
@@ -156,6 +157,10 @@ Arguments:
   `7d`). The named checks (`--check double-win`, `--check stale-holds`) are
   **CLI-only**: their contract is an exit code, and a tool result cannot express
   one. See [audit.md](audit.md).
+- `pact_plan_next` — `manifest` (string, optional: a manifest **inside this
+  repository**, relative to its root; a path outside it is a tool error, so a
+  client cannot have the server parse any file it can reach), `limit` (integer,
+  optional). Advisory: see [plan.md](plan.md#pact-plan-next-what-to-start-ranked-with-reasons).
 
 Results carry the JSON twice: once as `structuredContent` and once serialized
 into a text block, which is what the protocol asks of a tool returning structured
@@ -371,7 +376,7 @@ exchange. The spec calls these **legacy** (`2025-11-25` and earlier) and
 | `tools/list` cacheable | no | yes (`ttlMs`, `cacheScope`) |
 
 The era is decided **per request**, because the modern revisions have no session
-for a connection-wide answer to live in. The six tools, their arguments and
+for a connection-wide answer to live in. The seven tools, their arguments and
 their JSON are identical either way — all of the difference is envelope, so
 nothing you build against one era needs rewriting for the other.
 

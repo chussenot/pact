@@ -8000,6 +8000,282 @@ fn plan_ready_is_honest_about_what_it_cannot_know_and_writes_nothing() {
         .contains("merge state unknown"));
 }
 
+/// Every file under `.pact/`, with its bytes: what a read-only command must leave
+/// alone. Except `.pact/activity/`, the liveness stamp `main` writes for every
+/// invocation before any command runs (pact-88z); `tests/mcp.rs` covers the
+/// surface that skips even that.
+fn pact_state(repo: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    fn walk(dir: &Path, base: &Path, out: &mut std::collections::BTreeMap<String, Vec<u8>>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.ends_with("activity") {
+                continue;
+            }
+            if p.is_dir() {
+                walk(&p, base, out);
+            } else {
+                out.insert(
+                    p.strip_prefix(base).unwrap().display().to_string(),
+                    std::fs::read(&p).unwrap(),
+                );
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(&repo.join(".pact"), repo, &mut out);
+    out
+}
+
+fn next_json(repo: &Path, args: &[&str]) -> serde_json::Value {
+    let mut a = vec!["plan", "next", "--json"];
+    a.extend_from_slice(args);
+    let out = pact(repo, "orch", &a);
+    assert_ok(&out);
+    serde_json::from_str(&stdout_of(&out)).unwrap()
+}
+
+/// Phase 3A: m-aaa landed, so m-bbb and m-ccc are ready. A live lease on
+/// m-bbb's declared file ranks it last, with the reason; the policies in force
+/// are read from context rows, and an absent one is reported as absent.
+#[test]
+fn plan_next_ranks_ready_beads_and_explains_lease_conflicts() {
+    let repo = handoff_repo();
+    let r = repo.path();
+    let mut rows = vec![
+        ledger_row(
+            "2026-01-01T00:00:00+00:00",
+            "acquired",
+            "br-aaa",
+            Some("m-aaa"),
+        ),
+        ledger_row("2026-01-01T01:00:00+00:00", "released", "br-aaa", None),
+        merged_row("2026-01-01T02:00:00+00:00", "verified", "br-aaa", "m-aaa"),
+    ];
+    write_ledger(r, &rows);
+    assert_ok(&pact(
+        r,
+        "orch",
+        &["context", "set", "policy.concurrency-cap", "2"],
+    ));
+    assert_ok(&pact(
+        r,
+        "orch",
+        &["context", "set", "policy.dispatch-max", "10m"],
+    ));
+    assert_ok(&pact(
+        r,
+        "w-zzz",
+        &["lease", "acquire", "b.rs", "--note", "m-zzz: hotfix"],
+    ));
+
+    let v = next_json(r, &["--manifest", "plan.jsonl"]);
+    assert_eq!(v["advisory"], true);
+    let order: Vec<_> = v["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["bead"].as_str().unwrap())
+        .collect();
+    assert_eq!(order, ["m-ccc", "m-bbb"], "{v:#}");
+    let bbb = &v["candidates"][1];
+    assert_eq!(bbb["held"][0]["path"], "b.rs");
+    assert_eq!(bbb["held"][0]["agent"], "w-zzz");
+    assert_eq!(bbb["held"][0]["bead"], "m-zzz");
+    assert!(bbb["reasons"].to_string().contains("held by w-zzz (m-zzz)"));
+    assert_eq!(v["candidates"][0]["held"], serde_json::json!([]));
+    // Ready since 2026-01-01, far past the 10m policy.
+    assert!(v["candidates"][0]["reasons"]
+        .to_string()
+        .contains("over policy.dispatch-max 10m"));
+    // One bead in flight by its lease, cap 2: one slot.
+    assert_eq!(v["in_flight"]["count"], 1);
+    assert_eq!(v["in_flight"]["source"], "live-leases");
+    assert_eq!(v["slots"], 1);
+    assert_eq!(v["candidates"][0]["within_cap"], true);
+    assert_eq!(v["candidates"][1]["within_cap"], false);
+    assert_eq!(v["policy"]["policy.concurrency-cap"]["parsed"], 2);
+    assert_eq!(
+        v["policy"]["policy.retry-max"]["value"],
+        serde_json::Value::Null
+    );
+    let missing = v["missing"].to_string();
+    assert!(missing.contains("policy.retry-max not set"), "{missing}");
+    assert!(missing.contains("no dispatched rows"), "{missing}");
+    assert!(!missing.contains("no manifest"), "{missing}");
+    assert!(v["blocked"].as_array().unwrap().is_empty());
+
+    // Without a manifest, overlap is unknown rather than empty.
+    let v = next_json(r, &[]);
+    assert_eq!(v["candidates"][0]["held"], serde_json::Value::Null);
+    assert!(v["missing"]
+        .to_string()
+        .contains("no manifest: file overlap unknown"));
+    let human = stdout_of(&pact(r, "orch", &["plan", "next"]));
+    assert!(human.starts_with("advisory:"), "{human}");
+    assert!(human.contains("unknown: no manifest"), "{human}");
+
+    // Landing m-bbb's... no: an unlanded dependency keeps a bead out.
+    assert_ok(&pact(
+        r,
+        "orch",
+        &[
+            "plan",
+            "add",
+            "m-ddd",
+            "--from",
+            "m-aaa",
+            "--depends-on",
+            "m-bbb",
+        ],
+    ));
+    rows.push(ledger_row(
+        "2026-01-01T03:00:00+00:00",
+        "acquired",
+        "br-ccc",
+        Some("m-ccc"),
+    ));
+    write_ledger(r, &rows);
+    let v = next_json(r, &[]);
+    let order: Vec<_> = v["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["bead"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        order,
+        ["m-bbb"],
+        "m-ccc has a ledger row, m-ddd waits on m-bbb: {v:#}"
+    );
+    assert_eq!(v["blocked"][0]["bead"], "m-ddd");
+    assert_eq!(v["blocked"][0]["blocked_by"], serde_json::json!(["m-bbb"]));
+    assert!(v["candidates"][0]["reasons"]
+        .to_string()
+        .contains("critical-path: 1 dependent(s)"));
+}
+
+/// A question must not mutate: `plan next` leaves `.pact/` byte-identical —
+/// no event, no swept lease, not even an expired one — and answers the same
+/// twice. On a bare repository it creates no `.pact/` at all.
+#[test]
+fn plan_next_writes_nothing_sweeps_nothing_and_repeats_itself() {
+    let bare = init_repo();
+    let out = pact(bare.path(), "orch", &["plan", "next"]);
+    assert_ok(&out);
+    assert!(
+        stdout_of(&out).contains("no plan snapshot"),
+        "{}",
+        stdout_of(&out)
+    );
+    assert!(
+        !bare.path().join(".pact").exists(),
+        "a question created .pact/"
+    );
+
+    let repo = handoff_repo();
+    let r = repo.path();
+    write_ledger(
+        r,
+        &[merged_row(
+            "2026-01-01T02:00:00+00:00",
+            "verified",
+            "br-aaa",
+            "m-aaa",
+        )],
+    );
+    assert_ok(&pact(
+        r,
+        "w-old",
+        &["lease", "acquire", "b.rs", "--note", "m-old: gone"],
+    ));
+    // Backdate the lock past its TTL and grace: expired, reclaimable, and
+    // exactly what `lease ls` would sweep.
+    let leases = r.join(".pact/leases");
+    for e in std::fs::read_dir(&leases).unwrap().flatten() {
+        let text = std::fs::read_to_string(e.path()).unwrap();
+        if text.contains("b.rs") {
+            let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            // Two hours, not years: a lease years past its TTL reads as a clock
+            // jump, not as expired.
+            v["acquired_at"] = (chrono::Utc::now() - chrono::Duration::hours(2))
+                .to_rfc3339()
+                .into();
+            std::fs::write(e.path(), v.to_string()).unwrap();
+        }
+    }
+    let before = pact_state(r);
+    let a = next_json(r, &["--manifest", "plan.jsonl"]);
+    let b = next_json(r, &["--manifest", "plan.jsonl"]);
+    assert_eq!(before, pact_state(r), "plan next modified .pact/");
+    // An expired lease is no conflict.
+    assert_eq!(a["candidates"][0]["held"], serde_json::json!([]), "{a:#}");
+    assert_eq!(a["in_flight"]["count"], 0);
+    let strip = |v: &serde_json::Value| {
+        let mut v = v.clone();
+        for c in v["candidates"].as_array_mut().unwrap() {
+            c.as_object_mut().unwrap().remove("ready_secs");
+            c["reasons"] = serde_json::Value::Null;
+        }
+        v
+    };
+    assert_eq!(strip(&a), strip(&b), "same state, same answer");
+}
+
+/// The unmerged list and the ready list are flagged against their thresholds,
+/// and say `null` when no threshold is set.
+#[test]
+fn plan_ready_flags_ages_past_the_policy_thresholds() {
+    let repo = handoff_repo();
+    let r = repo.path();
+    write_ledger(
+        r,
+        &[
+            ledger_row(
+                "2026-01-01T00:00:00+00:00",
+                "acquired",
+                "br-aaa",
+                Some("m-aaa"),
+            ),
+            ledger_row("2026-01-01T01:00:00+00:00", "released", "br-aaa", None),
+            merged_row("2026-01-01T02:00:00+00:00", "verified", "br-aaa", "m-aaa"),
+            ledger_row(
+                "2026-01-01T03:00:00+00:00",
+                "acquired",
+                "br-bbb",
+                Some("m-bbb"),
+            ),
+            ledger_row("2026-01-01T04:00:00+00:00", "released", "br-bbb", None),
+        ],
+    );
+    let v = ready_json(r);
+    assert_eq!(
+        v["ready_to_start"][0]["over_dispatch_max"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        v["finished_not_merged"][0]["over_merge_lag_max"],
+        serde_json::Value::Null
+    );
+
+    assert_ok(&pact(
+        r,
+        "orch",
+        &["context", "set", "policy.merge-lag-max", "30m"],
+    ));
+    assert_ok(&pact(
+        r,
+        "orch",
+        &["context", "set", "policy.dispatch-max", "52w"],
+    ));
+    let v = ready_json(r);
+    assert_eq!(v["finished_not_merged"][0]["over_merge_lag_max"], true);
+    assert_eq!(v["ready_to_start"][0]["over_dispatch_max"], false);
+    assert_eq!(v["policy"]["policy.merge-lag-max"]["parsed"], 1800);
+    let human = stdout_of(&pact(r, "orch", &["plan", "ready"]));
+    assert!(human.contains("over policy.merge-lag-max 30m"), "{human}");
+    assert!(!human.contains("over policy.dispatch-max"), "{human}");
+}
+
 /// pact-6di.10: a merged bead with dependents and no handoff is named on stderr
 /// and in `--json`; the exit code is untouched, and a handoff silences it.
 #[test]

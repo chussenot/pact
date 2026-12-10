@@ -112,7 +112,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use serde_json::{json, Map, Value};
 
-use crate::{audit, beads, doctor, events, lease, msg, otel, output};
+use crate::{audit, beads, doctor, events, lease, msg, otel, output, plan};
 
 /// The revision we advertise when the client asks for something we do not know.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -320,6 +320,36 @@ const TOOLS: &[Tool] = &[
                     "since": {
                         "type": "string",
                         "description": "Only events at or after this point: an RFC3339 timestamp, or a duration back from now such as 90m, 24h, 7d, 2w. Omit for the whole history.",
+                    }
+                },
+                "additionalProperties": false,
+            })
+        },
+    },
+    Tool {
+        name: "pact_plan_next",
+        title: "What could start next",
+        description: "Read-only. Advisory: ranks the beads of this repository's plan \
+             (`.pact/plan.json`) that could start now — every dependency landed, no ledger row \
+             yet — and gives each its reasons: the chain of unlanded work it unblocks, how long \
+             it has been ready, and, with a manifest, which declared files are under a live \
+             lease. Reports the `policy.*` context rows in force and lists what it could not \
+             evaluate: an absent policy, a missing manifest, and in-flight attempts, which are \
+             estimated from live leases because pact records no dispatch. This is `pact plan \
+             next --json`. It spawns, assigns and leases nothing; the top-level `advisory: true` \
+             says the ranking is not an instruction.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "manifest": {
+                        "type": "string",
+                        "description": "Optional. A plan manifest inside this repository, as for `pact plan lint`, whose `files` are checked against live leases. Without it, file overlap is reported as unknown.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Optional. Return at most this many candidates.",
+                        "minimum": 1,
                     }
                 },
                 "additionalProperties": false,
@@ -674,6 +704,34 @@ impl Server {
                     .map_or(EVENTS_DEFAULT, |n| (n as usize).clamp(1, EVENTS_MAX));
                 Ok(wrap("events", events::recent(&self.root, limit)?)?)
             }
+            "pact_plan_next" => {
+                // Confined to the repository: the manifest is parsed, and a parse
+                // error must not become a way to read any file the server can.
+                let manifest = match args.get("manifest").and_then(Value::as_str) {
+                    None => None,
+                    Some(m) => {
+                        let path = self
+                            .root
+                            .join(m)
+                            .canonicalize()
+                            .map_err(|e| anyhow::anyhow!("manifest {m}: {e}"))?;
+                        let root = self.root.canonicalize()?;
+                        if !path.starts_with(&root) {
+                            return Err(anyhow::anyhow!("manifest {m}: outside this repository"));
+                        }
+                        Some(path)
+                    }
+                };
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .map(|n| n as usize);
+                Ok(serde_json::to_value(plan::next(
+                    &self.root,
+                    manifest.as_deref(),
+                    limit,
+                )?)?)
+            }
             // Unreachable: `tools_call` checked the name against TOOLS.
             other => Err(anyhow::anyhow!("unknown tool \"{other}\"")),
         }
@@ -939,6 +997,7 @@ mod tests {
                 "pact_msg_thread",
                 "pact_doctor",
                 "pact_audit_summary",
+                "pact_plan_next",
                 "pact_events_tail"
             ]
         );
@@ -948,7 +1007,7 @@ mod tests {
             assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
             let description = t["description"].as_str().unwrap();
             // The constraint this whole module exists under, asserted per tool
-            // so a sixth tool cannot be added without saying it.
+            // so a new tool cannot be added without saying it.
             assert!(
                 description.starts_with("Read-only."),
                 "{} does not say it is read-only",
@@ -1109,7 +1168,10 @@ mod tests {
         assert_eq!(listing["result"]["resultType"], "complete");
         assert_eq!(listing["result"]["ttlMs"], CACHE_TTL_MS);
         assert_eq!(listing["result"]["cacheScope"], "public");
-        assert_eq!(listing["result"]["tools"].as_array().map(Vec::len), Some(6));
+        assert_eq!(
+            listing["result"]["tools"].as_array().map(Vec::len),
+            Some(TOOLS.len())
+        );
 
         let legacy = respond(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
         assert!(legacy["result"]["resultType"].is_null());

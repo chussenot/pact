@@ -94,6 +94,27 @@ ready and being dispatched. Work a gate bead files after the plan was linted goe
 with `pact plan add <bead> --from <gate-bead>`, so its origin is recorded instead of
 leaving 95 of 165 beads outside the plan. See [plan.md](plan.md).
 
+**When a slot frees, ask `pact plan next --manifest <plan>`.** It ranks the ready set
+— critical path first, then oldest — and puts last any bead whose declared files are
+under a live lease, naming the holder. Take the first candidate with an empty `held`,
+or overrule it: the ranking is advice, and what you did instead is visible in the
+ledger. Record the run's thresholds before the first spawn, so the ranking, `plan
+ready` and `doctor` can report against them and recount can say which policy was in
+force:
+
+```bash
+pact context set policy.concurrency-cap 4
+pact context set policy.dispatch-max 20m
+pact context set policy.merge-lag-max 30m
+pact context set policy.retry-max 2
+```
+
+pact records no dispatch, so `plan next` estimates attempts in flight from live
+leases. **Have each worker acquire as its first act**: an agent spawned but not yet
+holding anything is invisible to the count, and its bead is still offered. Spawning
+the next agent before the last one has acquired is the one way to oversubscribe the
+cap.
+
 ## Put the bead id at the front of the lease note
 
 ```bash

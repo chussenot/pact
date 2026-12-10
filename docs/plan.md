@@ -250,6 +250,73 @@ count. A ledger with no `merged` row says `merge state unknown`: list 2 is empty
 only dependency-free beads can be ready, rather than guessing. With no snapshot, list
 1 is empty and a note says to run `plan lint`. An empty answer exits 0.
 
+**Age thresholds.** When the run recorded `policy.dispatch-max` or
+`policy.merge-lag-max` (`pact context set policy.merge-lag-max 30m`; a bare number is
+seconds), an entry older than the threshold is flagged: `over policy.merge-lag-max
+30m` in the text, `over_dispatch_max` / `over_merge_lag_max: true` in `--json`. With
+no such row the field is `null` — not `false` — because nothing says what the
+threshold would be. The policies in force are in `--json` as `policy`.
+
+### `pact plan next`: what to start, ranked, with reasons
+
+```bash
+pact plan next                       # rank the ready set
+pact plan next --manifest plan.jsonl # also check declared files against live leases
+pact plan next --limit 3 --json
+```
+
+Advisory and read-only, like `plan ready`: it creates no `.pact/`, sweeps no lease,
+writes no event, and spawns, assigns or leases nothing. The orchestrator decides; this
+answers a question and exits (D16 in the [architecture
+decisions](studies/adaptive-agent-fleet-engineering/architecture-decisions.md)).
+`--json` carries `"advisory": true` at the top level so no consumer mistakes the
+ranking for an instruction.
+
+The candidates are `plan ready`'s ready-to-start list. They are ordered by, in turn:
+
+1. **No declared file under a live lease** (with `--manifest` only). A candidate
+   whose declared path is, contains or sits inside a path someone holds goes after
+   every candidate that is free, with `held` naming the holder, its bead and the time
+   left. Expired leases do not count.
+2. **The longest chain of unlanded dependents** — the critical path first.
+3. **Oldest ready.**
+4. **Bead id**, so the order never depends on the input.
+
+Each candidate carries `reasons` (`dependencies landed: m-aaa`, `critical-path: 2
+dependent(s) downstream, longest chain 2`, `ready 31m, over policy.dispatch-max 20m`,
+`deprioritized: declared b.rs is held by w-3 (m-zzz) for 12m more`) and `missing`, what
+could not be evaluated for it. Beads of the plan that cannot start yet are listed
+under `blocked`, each with the dependencies it waits on.
+
+**Policies.** The four `policy.*` context rows are read and reported under `policy`,
+each with the raw `value`, what pact `parsed`, and why a value was ignored:
+
+| Key | Unit | Used for |
+|---|---|---|
+| `policy.concurrency-cap` | count | `slots` = cap minus attempts in flight; candidates past it get `within_cap: false` |
+| `policy.dispatch-max` | duration | a ready age past it is a reason, and flagged in `plan ready` |
+| `policy.merge-lag-max` | duration | flagged in `plan ready`'s unmerged list |
+| `policy.retry-max` | count | `pact doctor`'s `retry budget` check |
+
+An absent policy is reported as `policy.<name> not set` under `missing`, never
+replaced by a default. There is no other source for them: no configuration file.
+
+**What it does not know.** `missing` says it each time:
+
+- **Attempts in flight are estimated from live leases.** pact records no dispatch
+  (`pact-892`), so `in_flight` counts distinct unlanded beads named by a live lease's
+  `acquired` row, with `"source": "live-leases"`. An agent that has been spawned but
+  has not yet acquired anything is invisible: it is not counted against the cap, and
+  the bead it was given is still offered, because that bead has no ledger row yet. A
+  holder whose lease names no bead is not counted, and is named.
+- **File overlap without `--manifest` is unknown**: `held` is `null`, not `[]`. The
+  plan snapshot keeps no file lists (D19), so the manifest you pass is the only
+  source. A bead the manifest does not list is unknown too.
+- **Merge state and the snapshot**, as `plan ready` says them.
+
+It is the same answer twice for the same ledger, plan and leases: only the ages move.
+The read-only MCP server exposes it as `pact_plan_next` ([mcp.md](mcp.md)).
+
 ### Derive waves from the dependency graph, not by hand
 
 **A wave must be a dependency-free set.** Every entry's `depends_on` has to live in a

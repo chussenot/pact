@@ -14,8 +14,8 @@ use commands::run_mcp;
 use commands::run_ui;
 use commands::{
     run_agents, run_audit, run_completion, run_context_set, run_doctor, run_handoff, run_init,
-    run_lease, run_log, run_merge, run_msg, run_plan_add, run_plan_lint, run_plan_ready, run_watch,
-    run_whoami, AuditArgs,
+    run_lease, run_log, run_merge, run_msg, run_plan_add, run_plan_lint, run_plan_next,
+    run_plan_ready, run_watch, run_whoami, AuditArgs,
 };
 
 /// `tui` renders the same activity feed `pact log` does and reaches for these
@@ -582,7 +582,29 @@ pub(crate) enum PlanAction {
     /// that no `merged` row landed, with the one `pact merge` line that lands
     /// them together. Oldest first. A ledger with no `merged` row cannot say
     /// what has landed, and says so instead of guessing.
+    ///
+    /// With `policy.dispatch-max` / `policy.merge-lag-max` set (`pact context
+    /// set`), each entry older than the threshold is flagged; unset, the flag is
+    /// `null` in `--json` and nothing is flagged.
     Ready,
+    /// Rank what could start next, and say why. Advisory and read-only.
+    ///
+    /// The ready set of `plan ready`, ordered by: no declared file under a live
+    /// lease (with --manifest), then the longest chain of unlanded dependents,
+    /// then oldest ready, then id. Each candidate carries its reasons and what
+    /// could not be evaluated. Reads the `policy.*` context rows and reports an
+    /// absent one as absent. In-flight attempts are estimated from live leases:
+    /// pact records no dispatch, so an agent spawned that has not yet acquired
+    /// is invisible, and the output says so. Spawns, assigns and leases nothing.
+    Next {
+        /// A plan manifest (as for `plan lint`) whose `files` are checked against
+        /// live leases. Without it, file overlap is reported as unknown.
+        #[arg(long)]
+        manifest: Option<String>,
+        /// Show at most N candidates.
+        #[arg(long, value_name = "N")]
+        limit: Option<usize>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -732,6 +754,7 @@ pub(crate) fn subcommand_name(command: &Command) -> &'static str {
             PlanAction::Lint { .. } => "plan lint",
             PlanAction::Add { .. } => "plan add",
             PlanAction::Ready => "plan ready",
+            PlanAction::Next { .. } => "plan next",
         },
         Command::Doctor { .. } => "doctor",
         // The shell is a closed enum clap already validated, so it cannot
@@ -807,6 +830,9 @@ pub(crate) fn run(cli: Cli) -> Result<i32> {
                 depends_on,
             } => run_plan_add(&cwd, cli.json, &bead, &from, &depends_on).map(|()| 0),
             PlanAction::Ready => run_plan_ready(&cwd, cli.json).map(|()| 0),
+            PlanAction::Next { manifest, limit } => {
+                run_plan_next(&cwd, cli.json, manifest.as_deref(), limit).map(|()| 0)
+            }
         },
         Command::Handoff {
             bead,

@@ -708,6 +708,8 @@ pub struct StartReady {
     pub bead: String,
     pub ready_since: String,
     pub ready_secs: i64,
+    /// Ready longer than `policy.dispatch-max`; `null` when that policy is not set.
+    pub over_dispatch_max: Option<bool>,
 }
 
 /// A branch whose work is released and that no landing `merged` row names.
@@ -717,6 +719,8 @@ pub struct Unmerged {
     pub bead: String,
     pub last_release: String,
     pub waiting_secs: i64,
+    /// Waiting longer than `policy.merge-lag-max`; `null` when that policy is not set.
+    pub over_merge_lag_max: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -727,6 +731,8 @@ pub struct Ready {
     pub finished_not_merged: Vec<Unmerged>,
     /// The one `pact merge` line that lands `finished_not_merged` together.
     pub merge_command: Option<String>,
+    /// The `policy.*` rows in force; the two thresholds above come from here.
+    pub policy: crate::events::Policies,
     pub notes: Vec<String>,
 }
 
@@ -745,28 +751,11 @@ pub fn ready(repo_root: &Path) -> Result<Ready> {
     let rows = crate::events::recent(repo_root, usize::MAX)?;
     let now = chrono::Utc::now();
     let mut notes = Vec::new();
+    let policy = crate::events::Policies::of_rows(&rows);
+    let over = |secs: i64, p: &crate::events::Policy| p.parsed.map(|max| secs > max as i64);
 
-    let merged_rows: Vec<_> = rows.iter().filter(|e| e.kind == "merged").collect();
-    let merge_state_known = !merged_rows.is_empty();
-    let mut landed_branches = BTreeSet::new();
-    let mut landed_beads: BTreeMap<String, chrono::DateTime<chrono::Utc>> = BTreeMap::new();
-    for e in &merged_rows {
-        if !e.verdict.as_deref().is_some_and(|v| LANDED.contains(&v)) {
-            continue;
-        }
-        let Some(at) = at_of(&e.at) else { continue };
-        for mb in e.merged.iter().flatten() {
-            landed_branches.insert(mb.branch.as_str());
-            let bead = mb
-                .bead
-                .clone()
-                .or_else(|| crate::merge::bead_of_branch(&rows, &mb.branch));
-            if let Some(b) = bead {
-                let t = landed_beads.entry(b).or_insert(at);
-                *t = (*t).max(at);
-            }
-        }
-    }
+    let merge_state_known = rows.iter().any(|e| e.kind == "merged");
+    let (landed_branches, landed_beads) = landed(&rows);
     if !merge_state_known {
         notes.push("merge state unknown: no `merged` row in the event log, so nothing is listed as merged or as waiting to merge".into());
     }
@@ -795,10 +784,12 @@ pub fn ready(repo_root: &Path) -> Result<Ready> {
                 merged_at.max(added)
             };
             if let Some(since) = since {
+                let ready_secs = (now - since).num_seconds();
                 ready_to_start.push(StartReady {
                     bead: bead.into(),
                     ready_since: since.to_rfc3339(),
-                    ready_secs: (now - since).num_seconds(),
+                    ready_secs,
+                    over_dispatch_max: over(ready_secs, &policy.dispatch_max),
                 });
             }
         }
@@ -837,11 +828,13 @@ pub fn ready(repo_root: &Path) -> Result<Ready> {
             else {
                 continue;
             };
+            let waiting_secs = (now - released).num_seconds();
             finished_not_merged.push(Unmerged {
                 branch: branch.into(),
                 bead,
                 last_release: released.to_rfc3339(),
-                waiting_secs: (now - released).num_seconds(),
+                waiting_secs,
+                over_merge_lag_max: over(waiting_secs, &policy.merge_lag_max),
             });
         }
         finished_not_merged.sort_by_key(|u| std::cmp::Reverse(u.waiting_secs));
@@ -858,8 +851,39 @@ pub fn ready(repo_root: &Path) -> Result<Ready> {
         ready_to_start,
         finished_not_merged,
         merge_command,
+        policy,
         notes,
     })
+}
+
+/// Branches and beads a landing `merged` row names, each bead with its latest
+/// landing. Only `merged` rows count, never the free-text `detail`.
+fn landed(
+    rows: &[crate::events::Event],
+) -> (
+    BTreeSet<&str>,
+    BTreeMap<String, chrono::DateTime<chrono::Utc>>,
+) {
+    let mut branches = BTreeSet::new();
+    let mut beads: BTreeMap<String, chrono::DateTime<chrono::Utc>> = BTreeMap::new();
+    for e in rows.iter().filter(|e| e.kind == "merged") {
+        if !e.verdict.as_deref().is_some_and(|v| LANDED.contains(&v)) {
+            continue;
+        }
+        let Some(at) = at_of(&e.at) else { continue };
+        for mb in e.merged.iter().flatten() {
+            branches.insert(mb.branch.as_str());
+            let bead = mb
+                .bead
+                .clone()
+                .or_else(|| crate::merge::bead_of_branch(rows, &mb.branch));
+            if let Some(b) = bead {
+                let t = beads.entry(b).or_insert(at);
+                *t = (*t).max(at);
+            }
+        }
+    }
+    (branches, beads)
 }
 
 pub fn render_ready(r: &Ready) -> String {
@@ -870,11 +894,14 @@ pub fn render_ready(r: &Ready) -> String {
     }
     if !r.ready_to_start.is_empty() {
         out.push(format!("ready to start ({}):", r.ready_to_start.len()));
-        out.extend(
-            r.ready_to_start
-                .iter()
-                .map(|b| format!("  {}  ready {}", b.bead, human_secs(b.ready_secs))),
-        );
+        out.extend(r.ready_to_start.iter().map(|b| {
+            format!(
+                "  {}  ready {}{}",
+                b.bead,
+                human_secs(b.ready_secs),
+                flag(b.over_dispatch_max, &r.policy.dispatch_max, "dispatch-max")
+            )
+        }));
     }
     if !r.finished_not_merged.is_empty() {
         out.push(format!(
@@ -883,14 +910,445 @@ pub fn render_ready(r: &Ready) -> String {
         ));
         out.extend(r.finished_not_merged.iter().map(|u| {
             format!(
-                "  {}  {}  released {} ago",
+                "  {}  {}  released {} ago{}",
                 u.branch,
                 u.bead,
-                human_secs(u.waiting_secs)
+                human_secs(u.waiting_secs),
+                flag(
+                    u.over_merge_lag_max,
+                    &r.policy.merge_lag_max,
+                    "merge-lag-max"
+                )
             )
         }));
         out.extend(r.merge_command.iter().map(|c| format!("  {c}")));
     }
+    out.join("\n")
+}
+
+/// `  over policy.<name> <value>` when a threshold is crossed, else nothing.
+fn flag(over: Option<bool>, p: &crate::events::Policy, name: &str) -> String {
+    match (over, &p.value) {
+        (Some(true), Some(v)) => format!("  over policy.{name} {v}"),
+        _ => String::new(),
+    }
+}
+
+/// A live lease on a path a candidate declared, as `plan next --manifest` reports it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Held {
+    /// The path the manifest declared.
+    pub declared: String,
+    /// The leased path that overlaps it: the same file, or a directory above or below.
+    pub path: String,
+    pub agent: String,
+    /// From the holder's `acquired` row; `null` when it named none.
+    pub bead: Option<String>,
+    pub remaining_secs: i64,
+}
+
+/// One live, unexpired lease, as `rank` needs it.
+#[derive(Debug, Clone)]
+pub struct LiveLease {
+    pub path: String,
+    pub agent: String,
+    pub bead: Option<String>,
+    pub remaining_secs: i64,
+}
+
+/// One bead `plan next` offers.
+#[derive(Debug, Serialize)]
+pub struct Candidate {
+    pub bead: String,
+    pub rank: usize,
+    pub ready_since: String,
+    pub ready_secs: i64,
+    /// Unlanded beads that depend on this one, directly or not.
+    pub dependents: usize,
+    /// The longest chain of unlanded dependents below it; the ranking key.
+    pub chain: usize,
+    /// Declared files under a live lease. `null`: unknown — no manifest, or no
+    /// entry for this bead in it.
+    pub held: Option<Vec<Held>>,
+    /// Inside the slots `policy.concurrency-cap` leaves; `null` when no cap is set.
+    pub within_cap: Option<bool>,
+    pub reasons: Vec<String>,
+    pub missing: Vec<String>,
+}
+
+/// A bead of the plan with no ledger row whose dependencies have not all landed.
+#[derive(Debug, Serialize)]
+pub struct Blocked {
+    pub bead: String,
+    pub blocked_by: Vec<String>,
+}
+
+/// Attempts in flight, as far as leases show them.
+#[derive(Debug, Serialize)]
+pub struct InFlight {
+    /// Distinct unlanded beads named by a live lease's `acquired` row.
+    pub count: usize,
+    pub beads: Vec<String>,
+    /// Always `live-leases`: there is no `dispatched` row (pact-892).
+    pub source: &'static str,
+}
+
+/// `pact plan next`: a ranking, never an instruction.
+#[derive(Debug, Serialize)]
+pub struct Next {
+    /// Always true, so no consumer mistakes this for an instruction (D16).
+    pub advisory: bool,
+    pub candidates: Vec<Candidate>,
+    pub blocked: Vec<Blocked>,
+    pub in_flight: InFlight,
+    /// `policy.concurrency-cap` minus `in_flight.count`; `null` when no cap is set.
+    pub slots: Option<usize>,
+    pub policy: crate::events::Policies,
+    /// What could not be evaluated, for the whole answer.
+    pub missing: Vec<String>,
+}
+
+/// Everything `rank` reads. Built by [`next`]; a test builds it by hand.
+pub struct NextInput {
+    /// `bead -> depends_on`, the plan and its additions.
+    pub edges: BTreeMap<String, Vec<String>>,
+    /// Beads a landing `merged` row names.
+    pub landed: BTreeSet<String>,
+    /// Beads with any ledger row.
+    pub started: BTreeSet<String>,
+    /// `plan ready`'s startable list.
+    pub ready: Vec<StartReady>,
+    pub leases: Vec<LiveLease>,
+    /// `bead -> declared files`, normalized as `lease acquire` would. `None`: no manifest.
+    pub manifest: Option<BTreeMap<String, Vec<String>>>,
+    pub policy: crate::events::Policies,
+    /// Carried into `missing`: `plan ready`'s notes.
+    pub notes: Vec<String>,
+}
+
+/// One path equals the other, or one is a directory holding the other.
+fn overlaps(a: &str, b: &str) -> bool {
+    let (a, b) = (a.trim_end_matches('/'), b.trim_end_matches('/'));
+    a == b
+        || a.strip_prefix(b).is_some_and(|r| r.starts_with('/'))
+        || b.strip_prefix(a).is_some_and(|r| r.starts_with('/'))
+}
+
+/// The ranking (D16), a pure function of its input. Order: candidates with no
+/// declared file under a live lease first; then the longest chain of unlanded
+/// dependents; then oldest ready; then id. It offers nothing whose dependency
+/// has not landed and nothing with a ledger row.
+pub fn rank(input: &NextInput) -> Next {
+    use crate::lease::human_secs;
+    let mut dependents_of: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (bead, deps) in &input.edges {
+        for d in deps {
+            dependents_of
+                .entry(d.as_str())
+                .or_default()
+                .push(bead.as_str());
+        }
+    }
+    // Longest chain of unlanded dependents, and every one of them. A cycle (which
+    // lint refuses) is cut where it closes rather than recursing forever.
+    fn walk<'a>(
+        b: &'a str,
+        down: &BTreeMap<&'a str, Vec<&'a str>>,
+        landed: &BTreeSet<String>,
+        path: &mut Vec<&'a str>,
+        seen: &mut BTreeSet<&'a str>,
+    ) -> usize {
+        path.push(b);
+        let mut longest = 0;
+        for &d in down.get(b).into_iter().flatten() {
+            if landed.contains(d) || path.contains(&d) {
+                continue;
+            }
+            seen.insert(d);
+            longest = longest.max(1 + walk(d, down, landed, path, seen));
+        }
+        path.pop();
+        longest
+    }
+
+    let mut missing: Vec<String> = input.notes.clone();
+    if input.manifest.is_none() {
+        missing.push("no manifest: file overlap unknown; pass --manifest to check declared files against live leases".into());
+    }
+    missing.push("no dispatched rows: in-flight attempts estimated from live leases; an agent spawned that has not yet acquired a lease is not counted, and the bead it was given is still offered".into());
+    for (key, p) in input.policy.each() {
+        match (&p.value, &p.invalid) {
+            (None, _) => missing.push(format!("{key} not set")),
+            (Some(v), Some(why)) => missing.push(format!("{key} = {v:?} ignored: {why}")),
+            _ => {}
+        }
+    }
+
+    let mut in_flight: BTreeSet<&str> = BTreeSet::new();
+    let mut beadless: BTreeSet<&str> = BTreeSet::new();
+    for l in &input.leases {
+        match &l.bead {
+            Some(b) if !input.landed.contains(b) => {
+                in_flight.insert(b);
+            }
+            Some(_) => {}
+            None => {
+                beadless.insert(&l.agent);
+            }
+        }
+    }
+    if !beadless.is_empty() {
+        missing.push(format!(
+            "{} holder(s) with a live lease name no bead ({}), so they are not counted in flight",
+            beadless.len(),
+            beadless.iter().copied().collect::<Vec<_>>().join(", ")
+        ));
+    }
+    let slots = input
+        .policy
+        .concurrency_cap
+        .parsed
+        .map(|cap| (cap as usize).saturating_sub(in_flight.len()));
+
+    let mut candidates: Vec<Candidate> = input
+        .ready
+        .iter()
+        .map(|r| {
+            let mut seen = BTreeSet::new();
+            let chain = walk(
+                &r.bead,
+                &dependents_of,
+                &input.landed,
+                &mut Vec::new(),
+                &mut seen,
+            );
+            let deps = input.edges.get(&r.bead).cloned().unwrap_or_default();
+            let mut reasons = vec![if deps.is_empty() {
+                "no dependencies".to_string()
+            } else {
+                format!("dependencies landed: {}", deps.join(", "))
+            }];
+            reasons.push(if seen.is_empty() {
+                "no unlanded dependents".to_string()
+            } else {
+                format!(
+                    "critical-path: {} dependent(s) downstream, longest chain {chain}",
+                    seen.len()
+                )
+            });
+            let mut ready = format!("ready {}", human_secs(r.ready_secs));
+            if let (Some(true), Some(v)) = (r.over_dispatch_max, &input.policy.dispatch_max.value) {
+                ready.push_str(&format!(", over policy.dispatch-max {v}"));
+            }
+            reasons.push(ready);
+            let mut missing = Vec::new();
+            let held = input.manifest.as_ref().and_then(|m| match m.get(&r.bead) {
+                None => {
+                    missing.push("no manifest entry for this bead: file overlap unknown".into());
+                    None
+                }
+                Some(files) => Some(
+                    files
+                        .iter()
+                        .flat_map(|f| {
+                            input
+                                .leases
+                                .iter()
+                                .filter(|l| overlaps(f, &l.path))
+                                .map(|l| Held {
+                                    declared: f.clone(),
+                                    path: l.path.clone(),
+                                    agent: l.agent.clone(),
+                                    bead: l.bead.clone(),
+                                    remaining_secs: l.remaining_secs,
+                                })
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+            });
+            for h in held.iter().flatten() {
+                reasons.push(format!(
+                    "deprioritized: declared {} is held by {}{} for {} more",
+                    h.declared,
+                    h.agent,
+                    h.bead
+                        .as_ref()
+                        .map(|b| format!(" ({b})"))
+                        .unwrap_or_default(),
+                    human_secs(h.remaining_secs)
+                ));
+            }
+            Candidate {
+                bead: r.bead.clone(),
+                rank: 0,
+                ready_since: r.ready_since.clone(),
+                ready_secs: r.ready_secs,
+                dependents: seen.len(),
+                chain,
+                held,
+                within_cap: None,
+                reasons,
+                missing,
+            }
+        })
+        .collect();
+    candidates.sort_by(|a, b| {
+        let is_held = |c: &Candidate| c.held.as_ref().is_some_and(|h| !h.is_empty());
+        is_held(a)
+            .cmp(&is_held(b))
+            .then(b.chain.cmp(&a.chain))
+            .then(b.ready_secs.cmp(&a.ready_secs))
+            .then(a.bead.cmp(&b.bead))
+    });
+    for (i, c) in candidates.iter_mut().enumerate() {
+        c.rank = i + 1;
+        if let (Some(slots), Some(cap)) = (slots, input.policy.concurrency_cap.parsed) {
+            c.within_cap = Some(i < slots);
+            if i >= slots {
+                c.reasons.push(format!(
+                    "beyond policy.concurrency-cap {cap}: {} in flight by live leases, {slots} slot(s)",
+                    in_flight.len()
+                ));
+            }
+        }
+    }
+
+    let blocked = input
+        .edges
+        .iter()
+        .filter(|(b, _)| !input.started.contains(*b) && !input.landed.contains(*b))
+        .filter_map(|(b, deps)| {
+            let by: Vec<String> = deps
+                .iter()
+                .filter(|d| !input.landed.contains(*d))
+                .cloned()
+                .collect();
+            (!by.is_empty()).then(|| Blocked {
+                bead: b.clone(),
+                blocked_by: by,
+            })
+        })
+        .collect();
+
+    Next {
+        advisory: true,
+        candidates,
+        blocked,
+        in_flight: InFlight {
+            count: in_flight.len(),
+            beads: in_flight.into_iter().map(String::from).collect(),
+            source: "live-leases",
+        },
+        slots,
+        policy: input.policy.clone(),
+        missing,
+    }
+}
+
+/// `pact plan next`: gathers [`NextInput`] read-only — no `.pact/` is created
+/// and no lease is swept — and ranks it.
+pub fn next(repo_root: &Path, manifest: Option<&Path>, limit: Option<usize>) -> Result<Next> {
+    let rows = crate::events::recent(repo_root, usize::MAX)?;
+    let ready = ready(repo_root)?;
+    let landed = landed(&rows).1.into_keys().collect();
+    let started = rows.iter().filter_map(|e| e.bead.clone()).collect();
+    let edges = snapshot(repo_root)
+        .map(|s| {
+            s.all_edges()
+                .into_iter()
+                .map(|(b, d)| (b.to_string(), d.to_vec()))
+                .collect()
+        })
+        .unwrap_or_default();
+    // `peek`, never `list`: a question must not reclaim the locks it reads.
+    let leases = crate::lease::peek(repo_root, true)?
+        .into_iter()
+        .filter(|e| !e.expired)
+        .map(|e| {
+            let bead = rows
+                .iter()
+                .rev()
+                .find(|r| {
+                    r.kind == "acquired"
+                        && r.agent == e.lease.agent
+                        && r.path.as_deref() == Some(e.lease.path.as_str())
+                })
+                .and_then(|r| r.bead.clone());
+            LiveLease {
+                path: e.lease.path,
+                agent: e.lease.agent,
+                bead,
+                remaining_secs: e.remaining_secs,
+            }
+        })
+        .collect();
+    let manifest = match manifest {
+        None => None,
+        Some(m) => {
+            let text =
+                std::fs::read_to_string(m).with_context(|| format!("reading {}", m.display()))?;
+            Some(
+                parse(&text)?
+                    .into_iter()
+                    .map(|e| {
+                        let files = e
+                            .files
+                            .iter()
+                            .map(|f| crate::lease::normalize_path(repo_root, f))
+                            .collect();
+                        (e.id, files)
+                    })
+                    .collect(),
+            )
+        }
+    };
+    let mut out = rank(&NextInput {
+        edges,
+        landed,
+        started,
+        policy: ready.policy.clone(),
+        notes: ready.notes.clone(),
+        ready: ready.ready_to_start,
+        leases,
+        manifest,
+    });
+    if let Some(n) = limit {
+        out.candidates.truncate(n);
+    }
+    Ok(out)
+}
+
+pub fn render_next(n: &Next) -> String {
+    let mut out = vec!["advisory: a ranking, not an instruction".to_string()];
+    if n.candidates.is_empty() {
+        out.push("no candidate: nothing in the plan is ready to start".into());
+    }
+    for c in &n.candidates {
+        let mark = match (&c.held, c.within_cap) {
+            (Some(h), _) if !h.is_empty() => "  held",
+            (_, Some(false)) => "  over cap",
+            _ => "",
+        };
+        out.push(format!("{}. {}{mark}", c.rank, c.bead));
+        out.extend(c.reasons.iter().map(|r| format!("     {r}")));
+        out.extend(c.missing.iter().map(|m| format!("     unknown: {m}")));
+    }
+    if !n.blocked.is_empty() {
+        out.push(format!("blocked ({}):", n.blocked.len()));
+        out.extend(
+            n.blocked
+                .iter()
+                .map(|b| format!("  {}  waits on {}", b.bead, b.blocked_by.join(", "))),
+        );
+    }
+    out.push(format!(
+        "in flight (estimated from live leases): {}{}",
+        n.in_flight.count,
+        n.slots
+            .map(|s| format!(", {s} slot(s) under the cap"))
+            .unwrap_or_default()
+    ));
+    out.extend(n.missing.iter().map(|m| format!("unknown: {m}")));
     out.join("\n")
 }
 
@@ -1360,5 +1818,271 @@ mod tests {
     #[test]
     fn an_entry_missing_its_id_is_an_error() {
         assert!(parse("{\"wave\":1,\"files\":[]}\n").is_err());
+    }
+
+    // ---- plan next: the ranking as a pure function ----
+
+    use crate::events::{Policies, Policy};
+
+    fn sr(bead: &str, secs: i64) -> StartReady {
+        StartReady {
+            bead: bead.into(),
+            ready_since: format!("t-{secs}"),
+            ready_secs: secs,
+            over_dispatch_max: None,
+        }
+    }
+
+    fn lease(path: &str, agent: &str, bead: Option<&str>) -> LiveLease {
+        LiveLease {
+            path: path.into(),
+            agent: agent.into(),
+            bead: bead.map(Into::into),
+            remaining_secs: 600,
+        }
+    }
+
+    fn set(v: &str, parsed: Option<u64>) -> Policy {
+        Policy {
+            value: Some(v.into()),
+            parsed,
+            invalid: parsed.is_none().then(|| "not a whole number".into()),
+        }
+    }
+
+    /// a -> b -> c, and d alone: `edges` is `bead -> depends_on`.
+    fn input(ready: Vec<StartReady>) -> NextInput {
+        let e = |deps: &[&str]| deps.iter().map(|d| d.to_string()).collect::<Vec<_>>();
+        NextInput {
+            edges: [
+                ("a".to_string(), e(&[])),
+                ("b".to_string(), e(&["a"])),
+                ("c".to_string(), e(&["b"])),
+                ("d".to_string(), e(&[])),
+            ]
+            .into(),
+            landed: BTreeSet::new(),
+            started: BTreeSet::new(),
+            ready,
+            leases: vec![],
+            manifest: None,
+            policy: Policies::default(),
+            notes: vec![],
+        }
+    }
+
+    fn order(n: &Next) -> Vec<&str> {
+        n.candidates.iter().map(|c| c.bead.as_str()).collect()
+    }
+
+    #[test]
+    fn rank_orders_by_chain_then_age_then_id() {
+        /// (ready beads with their ready_secs, expected order, why)
+        type Case<'a> = (&'a [(&'a str, i64)], &'a [&'a str], &'a str);
+        let cases: &[Case] = &[
+            (
+                &[("d", 900), ("a", 10)],
+                &["a", "d"],
+                "a unblocks a chain of 2; d none",
+            ),
+            (
+                &[("a", 10), ("d", 900)],
+                &["a", "d"],
+                "input order does not matter",
+            ),
+            (
+                &[("d", 10), ("x", 900)],
+                &["x", "d"],
+                "equal chain: oldest first",
+            ),
+            (
+                &[("y", 60), ("x", 60)],
+                &["x", "y"],
+                "equal chain and age: id",
+            ),
+        ];
+        for (ready, want, why) in cases {
+            let n = rank(&input(ready.iter().map(|(b, s)| sr(b, *s)).collect()));
+            assert_eq!(order(&n), *want, "{why}");
+            let ranks: Vec<usize> = n.candidates.iter().map(|c| c.rank).collect();
+            assert_eq!(ranks, (1..=want.len()).collect::<Vec<_>>(), "{why}");
+        }
+    }
+
+    #[test]
+    fn rank_is_deterministic_and_counts_only_unlanded_dependents() {
+        let mut i = input(vec![sr("a", 5), sr("d", 5)]);
+        let first = rank(&i);
+        assert_eq!(order(&first), order(&rank(&i)));
+        assert_eq!(
+            (first.candidates[0].dependents, first.candidates[0].chain),
+            (2, 2)
+        );
+        assert!(first.candidates[0].reasons[1].contains("critical-path: 2 dependent(s)"));
+        // c landed (out of order, say): a's chain shrinks to b.
+        i.landed.insert("c".into());
+        let n = rank(&i);
+        assert_eq!((n.candidates[0].dependents, n.candidates[0].chain), (1, 1));
+    }
+
+    #[test]
+    fn blocked_beads_name_what_they_wait_for_and_skip_started_ones() {
+        let mut i = input(vec![sr("a", 5)]);
+        i.started.insert("d".into());
+        let n = rank(&i);
+        let b: Vec<(&str, &[String])> = n
+            .blocked
+            .iter()
+            .map(|b| (b.bead.as_str(), b.blocked_by.as_slice()))
+            .collect();
+        assert_eq!(
+            b,
+            [("b", &["a".to_string()][..]), ("c", &["b".to_string()][..])]
+        );
+    }
+
+    #[test]
+    fn without_a_manifest_overlap_is_unknown_not_empty() {
+        let n = rank(&input(vec![sr("a", 5)]));
+        assert!(n.candidates[0].held.is_none());
+        assert!(n.missing.iter().any(|m| m.starts_with("no manifest")));
+    }
+
+    #[test]
+    fn a_declared_file_under_a_live_lease_is_held_and_ranked_last() {
+        // (lease path, declared file, overlaps?)
+        let cases = [
+            ("src/a.rs", "src/a.rs", true),
+            ("src/", "src/a.rs", true),
+            ("src", "src/a.rs", true),
+            ("src/a.rs", "src", true),
+            ("src/ab.rs", "src/a.rs", false),
+            ("srcx/a.rs", "src/a.rs", false),
+        ];
+        for (held, declared, want) in cases {
+            let mut i = input(vec![sr("a", 5), sr("d", 5)]);
+            i.leases = vec![lease(held, "w1", Some("z"))];
+            i.manifest = Some(
+                [
+                    ("a".to_string(), vec![declared.to_string()]),
+                    ("d".to_string(), vec!["other.rs".to_string()]),
+                ]
+                .into(),
+            );
+            let n = rank(&i);
+            let a = n.candidates.iter().find(|c| c.bead == "a").unwrap();
+            assert_eq!(
+                a.held.as_ref().unwrap().is_empty(),
+                !want,
+                "{held} vs {declared}"
+            );
+            assert_eq!(
+                order(&n)[0],
+                if want { "d" } else { "a" },
+                "{held} vs {declared}"
+            );
+            if want {
+                assert!(
+                    a.reasons.iter().any(|r| r.contains("held by w1 (z)")),
+                    "{:?}",
+                    a.reasons
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_bead_missing_from_the_manifest_says_so() {
+        let mut i = input(vec![sr("a", 5)]);
+        i.manifest = Some(BTreeMap::new());
+        let n = rank(&i);
+        assert!(n.candidates[0].held.is_none());
+        assert!(n.candidates[0].missing[0].contains("no manifest entry"));
+    }
+
+    #[test]
+    fn absent_and_invalid_policies_are_reported_never_defaulted() {
+        let mut i = input(vec![sr("a", 5)]);
+        i.policy.retry_max = set("lots", None);
+        let n = rank(&i);
+        for key in [
+            "policy.concurrency-cap",
+            "policy.dispatch-max",
+            "policy.merge-lag-max",
+        ] {
+            assert!(
+                n.missing.contains(&format!("{key} not set")),
+                "{key}: {:?}",
+                n.missing
+            );
+        }
+        assert!(n
+            .missing
+            .iter()
+            .any(|m| m.contains("policy.retry-max = \"lots\" ignored")));
+        assert_eq!(n.slots, None);
+        assert_eq!(n.candidates[0].within_cap, None);
+    }
+
+    #[test]
+    fn the_cap_counts_beads_in_flight_by_live_leases_and_says_it_estimates() {
+        // (cap, leases' beads, expected slots, within_cap per rank)
+        type Case<'a> = (u64, &'a [Option<&'a str>], usize, &'a [bool]);
+        let cases: &[Case] = &[
+            (3, &[Some("x")], 2, &[true, true]),
+            (2, &[Some("x"), Some("x")], 1, &[true, false]),
+            (1, &[Some("x"), Some("y")], 0, &[false, false]),
+            // A bead-less holder is not counted, and is named as missing.
+            (2, &[None], 2, &[true, true]),
+            // A lease on a landed bead is not an attempt in flight.
+            (2, &[Some("landed")], 2, &[true, true]),
+        ];
+        for (cap, beads, slots, within) in cases {
+            let mut i = input(vec![sr("a", 5), sr("d", 5)]);
+            i.landed.insert("landed".into());
+            i.policy.concurrency_cap = set(&cap.to_string(), Some(*cap));
+            i.leases = beads
+                .iter()
+                .enumerate()
+                .map(|(n, b)| lease(&format!("f{n}"), &format!("w{n}"), *b))
+                .collect();
+            let n = rank(&i);
+            assert_eq!(n.slots, Some(*slots), "cap {cap} {beads:?}");
+            let got: Vec<bool> = n.candidates.iter().map(|c| c.within_cap.unwrap()).collect();
+            assert_eq!(got, *within, "cap {cap} {beads:?}");
+            assert_eq!(n.in_flight.source, "live-leases");
+            assert!(n
+                .missing
+                .iter()
+                .any(|m| m.starts_with("no dispatched rows")));
+            if beads.contains(&None) {
+                assert!(
+                    n.missing.iter().any(|m| m.contains("name no bead")),
+                    "{:?}",
+                    n.missing
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_cycle_does_not_recurse_forever() {
+        let mut i = input(vec![sr("a", 5)]);
+        i.edges.insert("a".into(), vec!["c".into()]);
+        let n = rank(&i);
+        assert_eq!(n.candidates[0].chain, 2);
+    }
+
+    #[test]
+    fn over_dispatch_max_is_a_reason() {
+        let mut s = sr("a", 5000);
+        s.over_dispatch_max = Some(true);
+        let mut i = input(vec![s]);
+        i.policy.dispatch_max = set("30m", Some(1800));
+        let n = rank(&i);
+        assert!(n.candidates[0]
+            .reasons
+            .iter()
+            .any(|r| r.ends_with("over policy.dispatch-max 30m")));
     }
 }

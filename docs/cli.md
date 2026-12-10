@@ -61,6 +61,7 @@ pact context set <key> <value>
 pact plan lint <manifest>
 pact plan add <bead> --from <bead> [--depends-on <bead>...]
 pact plan ready
+pact plan next [--manifest <file>] [--limit <N>]
 pact handoff <bead> --confidence <high|medium|low> --findings <text|@file> [--state <text|@file>] [--evidence <text|@file>] [--remaining <text|@file>] [--accept <text|@file>]
 pact init [--print] [--no-commit] [--force]
 pact doctor [--fix]

@@ -584,6 +584,89 @@ pub fn active_context(events: &[(usize, Event)]) -> std::collections::BTreeMap<S
     active
 }
 
+/// The `policy.*` keys pact reads (Phase 3, D5). Each is a threshold an
+/// orchestrator records with `pact context set`; pact reports against it and
+/// enforces nothing.
+pub const POLICY_KEYS: &[&str] = &[
+    "policy.concurrency-cap",
+    "policy.dispatch-max",
+    "policy.merge-lag-max",
+    "policy.retry-max",
+];
+
+/// One policy as the ledger states it: the raw value, and what pact made of it.
+/// `value: None` is "not set", which is reported as such and never defaulted.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Policy {
+    pub value: Option<String>,
+    /// Seconds for `*-max` durations, a count for the cap and `retry-max`.
+    /// `None` when unset or unparseable.
+    pub parsed: Option<u64>,
+    /// Why a set value is not used, e.g. `not a whole number`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invalid: Option<String>,
+}
+
+/// The four `policy.*` thresholds in force at the end of the ledger.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Policies {
+    #[serde(rename = "policy.concurrency-cap")]
+    pub concurrency_cap: Policy,
+    #[serde(rename = "policy.dispatch-max")]
+    pub dispatch_max: Policy,
+    #[serde(rename = "policy.merge-lag-max")]
+    pub merge_lag_max: Policy,
+    #[serde(rename = "policy.retry-max")]
+    pub retry_max: Policy,
+}
+
+impl Policies {
+    /// From `active_context`'s map. Durations take `--ttl`'s units; a bare
+    /// number is seconds.
+    pub fn from_context(ctx: &std::collections::BTreeMap<String, String>) -> Self {
+        let read = |key: &str, duration: bool| {
+            let Some(v) = ctx.get(key) else {
+                return Policy::default();
+            };
+            let t = v.trim();
+            let parsed = if t.chars().all(|c| c.is_ascii_digit()) {
+                t.parse().map_err(|_| "not a whole number".to_string())
+            } else if duration {
+                crate::lease::parse_ttl(t).map_err(|_| "not a duration like 30m".to_string())
+            } else {
+                Err("not a whole number".to_string())
+            };
+            Policy {
+                value: Some(v.clone()),
+                parsed: parsed.as_ref().ok().copied(),
+                invalid: parsed.err(),
+            }
+        };
+        Policies {
+            concurrency_cap: read("policy.concurrency-cap", false),
+            dispatch_max: read("policy.dispatch-max", true),
+            merge_lag_max: read("policy.merge-lag-max", true),
+            retry_max: read("policy.retry-max", false),
+        }
+    }
+
+    /// In force at the end of `rows`.
+    pub fn of_rows(rows: &[Event]) -> Self {
+        let indexed: Vec<(usize, Event)> = rows.iter().cloned().enumerate().collect();
+        Self::from_context(&active_context(&indexed))
+    }
+
+    /// `(key, policy)` in `POLICY_KEYS` order.
+    pub fn each(&self) -> [(&'static str, &Policy); 4] {
+        [
+            (POLICY_KEYS[0], &self.concurrency_cap),
+            (POLICY_KEYS[1], &self.dispatch_max),
+            (POLICY_KEYS[2], &self.merge_lag_max),
+            (POLICY_KEYS[3], &self.retry_max),
+        ]
+    }
+}
+
 /// For appending: creates `.pact/` if needed.
 fn events_file(repo_root: &Path) -> Result<PathBuf> {
     Ok(pact_dir(repo_root)?.join("events.jsonl"))
@@ -1999,5 +2082,47 @@ mod tests {
         assert_eq!(mismatches[0].line, 2);
         assert_eq!(tracked, 2);
         assert_eq!(untracked, 0);
+    }
+
+    #[test]
+    fn policies_parse_counts_and_durations_and_keep_what_they_cannot() {
+        let ctx: std::collections::BTreeMap<String, String> = [
+            ("policy.concurrency-cap", "4"),
+            ("policy.dispatch-max", "20m"),
+            ("policy.merge-lag-max", "900"),
+            ("policy.retry-max", "two"),
+            ("commit-policy", "per-bead"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let p = Policies::from_context(&ctx);
+        assert_eq!(p.concurrency_cap.parsed, Some(4));
+        assert_eq!(p.dispatch_max.parsed, Some(1200));
+        assert_eq!(p.merge_lag_max.parsed, Some(900));
+        assert_eq!(p.retry_max.parsed, None);
+        assert_eq!(p.retry_max.value.as_deref(), Some("two"));
+        assert!(p.retry_max.invalid.is_some());
+        // A count takes no unit.
+        let cap = Policies::from_context(
+            &[("policy.concurrency-cap".to_string(), "4m".to_string())].into(),
+        );
+        assert_eq!(cap.concurrency_cap.parsed, None);
+        assert_eq!(
+            Policies::from_context(&Default::default()),
+            Policies::default()
+        );
+    }
+
+    #[test]
+    fn the_last_policy_row_wins() {
+        let row = |v: &str| Event {
+            kind: CONTEXT_KIND.into(),
+            context_key: Some("policy.concurrency-cap".into()),
+            context_value: Some(v.into()),
+            ..Default::default()
+        };
+        let p = Policies::of_rows(&[row("2"), row("6")]);
+        assert_eq!(p.concurrency_cap.parsed, Some(6));
     }
 }

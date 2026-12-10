@@ -66,3 +66,16 @@ pub(in crate::cli) fn run_plan_ready(cwd: &Path, json: bool) -> Result<()> {
     output::emit(json, &ready, plan::render_ready);
     Ok(())
 }
+
+/// `pact plan next` — read-only; advice, never an instruction.
+pub(in crate::cli) fn run_plan_next(
+    cwd: &Path,
+    json: bool,
+    manifest: Option<&str>,
+    limit: Option<usize>,
+) -> Result<()> {
+    let root = repo::find_repo_root(cwd)?;
+    let next = plan::next(&root, manifest.map(Path::new), limit)?;
+    output::emit(json, &next, plan::render_next);
+    Ok(())
+}
