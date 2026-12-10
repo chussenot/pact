@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::audit::model::{is_injector, opens, parse_at};
@@ -82,6 +83,8 @@ const RETRY_STORM_REFUSALS: usize = 5;
 /// about a twenty-fourth.
 const RETRY_IMPATIENCE_RATIO: i64 = 4;
 
+type Window = (DateTime<Utc>, DateTime<Utc>);
+
 /// Group refusals by (agent, path) and report the ones that hammered.
 ///
 /// Two independent shapes, either of which flags:
@@ -104,11 +107,40 @@ pub(in crate::audit) fn retry_storms(events: &[(usize, Event)], report: &mut Che
     // reader is being able to go and look at it, and an (agent, path) pair is not
     // a unique key over a log where the same pair may contend more than once.
     let mut by_pair: BTreeMap<(&str, &str), Vec<(usize, &Event)>> = BTreeMap::new();
+    // `acquire --wait` writes one `waited` row when it ends, and the refusals of
+    // its internal retries sit inside [end - wait_secs, end]. Those are the
+    // protocol's recommended wait, not a poll loop. Logs from before `waited`
+    // rows existed have no windows and are judged by count, as before.
+    let mut waits: BTreeMap<(&str, &str), Vec<Window>> = BTreeMap::new();
+    for (_, e) in events {
+        if let (Some(p), Some(w), Some(end)) = (e.path.as_deref(), e.wait_secs, parse_at(&e.at)) {
+            if e.kind == "waited" {
+                // Second of slack: the row's clock is read after the last probe's.
+                let start = end - chrono::Duration::milliseconds((w * 1000.0) as i64 + 1000);
+                waits
+                    .entry((e.agent.as_str(), p))
+                    .or_default()
+                    .push((start, end));
+            }
+        }
+    }
     for (line, e) in events {
         if e.kind != "refused" || is_injector(&e.agent) {
             continue;
         }
         report.refusals_seen += 1;
+        let inside_wait = e
+            .path
+            .as_deref()
+            .zip(parse_at(&e.at))
+            .is_some_and(|(p, at)| {
+                waits
+                    .get(&(e.agent.as_str(), p))
+                    .is_some_and(|ws| ws.iter().any(|(s, end)| *s <= at && at <= *end))
+            });
+        if inside_wait {
+            continue;
+        }
         if let Some(path) = e.path.as_deref() {
             by_pair
                 .entry((e.agent.as_str(), path))
@@ -458,6 +490,35 @@ mod tests {
         let text = render_check(&r);
         assert!(text.contains("no agent hammered"), "{text}");
         assert!(!text.contains("could not run"), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use crate::audit::fixtures::*;
+    use crate::audit::{run_check, Check};
+
+    /// pact-59j: refusals born inside one `acquire --wait` are not a storm.
+    #[test]
+    fn refusals_inside_a_waited_window_are_not_a_storm() {
+        let mut lines: Vec<String> = (0..8)
+            .map(|i| {
+                ev_refused(
+                    &format!("2026-08-15T21:{:02}:15Z", i),
+                    "waiter",
+                    "m.rs",
+                    "holder",
+                    2600,
+                )
+            })
+            .collect();
+        lines.push(
+            r#"{"at":"2026-08-15T21:07:20Z","agent":"waiter","kind":"waited","path":"m.rs","wait_secs":450.0,"outcome":"acquired"}"#.into(),
+        );
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let tmp = with_log(&refs);
+        let r = run_check(tmp.path(), Check::RetryStorm, None, false).unwrap();
+        assert_eq!(r.findings(), 0, "{:?}", r.retry_storms);
     }
 }
 
