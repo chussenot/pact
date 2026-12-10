@@ -10,6 +10,26 @@ reasoning a commit subject cannot.
 [conventional commits]: https://www.conventionalcommits.org/
 
 - - -
+## 0.20.0 - 2026-12-10
+#### Features
+- (**audit**) count `cause` in the summary's fields-recorded line - (79fe53b) - Claude, *Claude Opus 5.5*
+#### Bug Fixes
+- (**audit**) retry-storm exempts refusals inside an acquire --wait window - (936a9ea) - Clement Hussenot
+- (**audit**) credit directory holds with commits under them in commit-correlation - (d161e12) - Clement Hussenot
+- (**doctor**) bare-repository layouts cannot commit the logs, and <project>/.git bare is bare - (5142a45) - Clement Hussenot
+- (**lease**) takeover row keeps the taker's note so it carries the bead - (9e5e33e) - Clement Hussenot
+#### Documentation
+- (**audit**) directory holds, waits inside acquire --wait, and bare-layout logs - (9cd2315) - Clement Hussenot
+- (**experiment-d**) the finished NicoloBros pilot's edges, and the send-order confound - (7b9eac1) - Claude, *Claude Opus 5.5*
+- (**studies**) close Phase 1, record the Phase 2 audit, ready Experiment D - (56c6f4b) - Claude, *Claude Opus 5.5*
+#### Miscellaneous Chores
+- (**pact**) coordination log - (7651fa8) - Claude, *Claude Opus 5.5*
+- (**pact**) coordination log for the Phase 1 closure and Phase 2 audit - (1df23ca) - Claude, *Claude Opus 5.5*
+- (**pact**) coordination log - (8ddd7f9) - Clement Hussenot
+- (**pact**) coordination logs for fleet run 2026-12-10-p2fleet - (d8a39ab) - Clement Hussenot
+
+- - -
+
 ## 0.19.0 - 2026-12-10
 #### Features
 - (**audit**) chain-integrity recomputes row ids (D12) - (b8c9e9b) - Clement Hussenot
