@@ -1066,11 +1066,16 @@ fn stamp_context(repo_root: &Path, ev: &mut Event) {
     ev.harness_subagent = who.subagent;
     // Declared by the spawner (D12's identity model): which workflow, which try.
     // Two more env reads; a caller that already set them (none today) wins.
-    if ev.run.is_none() {
-        ev.run = crate::harness::run();
-    }
-    if ev.attempt.is_none() {
-        ev.attempt = crate::harness::attempt();
+    // Not on `expired`/`displaced`: those rows are about the HOLDER, written by
+    // whoever swept or stole, and the lock does not record the holder's run or
+    // attempt — the sweeper's would be a falsehood (the pact-83r.3 lesson).
+    if !matches!(ev.kind.as_str(), "expired" | "displaced") {
+        if ev.run.is_none() {
+            ev.run = crate::harness::run();
+        }
+        if ev.attempt.is_none() {
+            ev.attempt = crate::harness::attempt();
+        }
     }
     // The protocol the agents in this run were actually reading — the block in
     // AGENTS.md, not the one this binary would write. `pact_version` above

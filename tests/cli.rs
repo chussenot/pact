@@ -8230,3 +8230,28 @@ fn reading_a_bead_thread_writes_one_read_row_naming_the_thread() {
     assert_ok(&pact(repo.path(), "w2", &["msg", "thread", "bead:none"]));
     assert_eq!(rows_of_kind(repo.path(), "read").len(), 1);
 }
+
+/// An `expired` row is about the holder, written by whoever swept. The lock does
+/// not record the holder's run or attempt, so the sweeper's must not be stamped.
+#[test]
+fn an_expiry_carries_no_run_or_attempt_of_the_sweeper() {
+    let tmp = init_repo();
+    assert_ok(&pact(
+        tmp.path(),
+        "holder",
+        &["lease", "acquire", "c.rs", "--ttl", "60s"],
+    ));
+    backdate(tmp.path(), "c.rs", 3600);
+    let out = pact_cmd(tmp.path(), &["lease", "ls"])
+        .env("PACT_AGENT", "sweeper")
+        .env("PACT_RUN", "r-sweep")
+        .env("PACT_ATTEMPT", "3")
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    let expired = rows_of_kind(tmp.path(), "expired");
+    assert_eq!(expired.len(), 1, "{expired:?}");
+    assert!(expired[0].get("run").is_none(), "{}", expired[0]);
+    assert!(expired[0].get("attempt").is_none(), "{}", expired[0]);
+    assert!(expired[0]["expired_at"].is_string());
+}
