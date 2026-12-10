@@ -8493,3 +8493,43 @@ fn structured_handoff_fields_are_stored_and_rendered_and_optional() {
     assert!(!out.status.success());
     assert!(stderr_of(&out).contains("empty"), "{}", stderr_of(&out));
 }
+
+/// pact-6tv: in both bare layouts the state dir is outside every checkout, so the
+/// logs can never be committed — doctor must not say "commit it and it travels".
+#[test]
+fn doctor_says_the_logs_cannot_be_committed_from_a_bare_repository_worktree() {
+    for (bare_name, state_rel) in [("repo.git", "repo.git/pact"), (".git", ".pact")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let common = base.join(bare_name);
+        let wt = base.join("wt");
+        let gitdir = common.join("worktrees/wt");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(common.join("config"), "[core]\n\tbare = true\n").unwrap();
+        std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+
+        let out = pact_from(&wt, "agent-a", &["doctor", "--json"]);
+        let checks = json_stdout(&out)["checks"].as_array().unwrap().clone();
+        let find = |n: &str| checks.iter().find(|c| c["name"] == n).unwrap().clone();
+        for name in [
+            "event log survives a clone",
+            "message store survives a clone",
+        ] {
+            let c = find(name);
+            let d = c["detail"].as_str().unwrap();
+            assert_eq!(c["warn"], true, "{bare_name}: {c}");
+            assert!(d.contains("outside every checkout"), "{bare_name}: {d}");
+            assert!(d.contains(state_rel), "{bare_name}: {d}");
+        }
+        let placement = find("state placement")["detail"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            placement.starts_with("common-gitdir"),
+            "{bare_name}: {placement}"
+        );
+    }
+}
