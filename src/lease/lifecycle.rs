@@ -573,7 +573,9 @@ pub(super) fn acquire_inner(
                     // The DEAD holder's ttl: this row closes their window.
                     existing.ttl_secs,
                     None,
-                    None,
+                    // Their lease, as the sweep passes it: the row says when it
+                    // ran out (`expired_at`) and where they were, not the taker.
+                    Some(&existing),
                 );
                 // Reported as `stolen` by AcquireOutcome, so logged as "stolen"
                 // too — but the detail says *why*, because taking over a dead

@@ -491,6 +491,19 @@ pub struct Event {
     /// `kind: "left"` only — unread mail addressed to the agent as it left.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<usize>,
+    /// Written by a process on another agent's behalf — a force-release's
+    /// delivery rows name the holder the forcer displaced — so `stamp_context`
+    /// leaves this process's run and attempt off it, as it does for `expired`
+    /// and `displaced`. Never serialized: it is not a fact about the row.
+    #[serde(skip)]
+    pub on_behalf: bool,
+    /// The `id` of the row that made this one happen, set only by the process
+    /// that knows it at write time (D13): `stolen` after an `expired`,
+    /// `displaced` after the `stolen` that caused it, `notified` and
+    /// `watch-delivery-failed` after the `released` or `force-released` that
+    /// triggered the delivery. Inferred causes are never written here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
     /// A durable reference to this row (D12): plain FNV-1a 64 over the row's
     /// canonical JSON with `id` and `chain_hash` absent, 16 lowercase hex.
     ///
@@ -502,13 +515,6 @@ pub struct Event {
     ///
     /// Last in the struct so it never sits between fields whose bytes the hash
     /// covers, and so older rows serialize exactly as they did.
-    /// The `id` of the row that made this one happen, set only by the process
-    /// that knows it at write time (D13): `stolen` after an `expired`,
-    /// `displaced` after the `stolen` that caused it, `notified` and
-    /// `watch-delivery-failed` after the `released` or `force-released` that
-    /// triggered the delivery. Inferred causes are never written here.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cause: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 }
@@ -1126,7 +1132,7 @@ fn stamp_context(repo_root: &Path, ev: &mut Event) {
     // Not on `expired`/`displaced`: those rows are about the HOLDER, written by
     // whoever swept or stole, and the lock does not record the holder's run or
     // attempt — the sweeper's would be a falsehood (the pact-83r.3 lesson).
-    if !matches!(ev.kind.as_str(), "expired" | "displaced") {
+    if !ev.on_behalf && !matches!(ev.kind.as_str(), "expired" | "displaced") {
         if ev.run.is_none() {
             ev.run = crate::harness::run();
         }

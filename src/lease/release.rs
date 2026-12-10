@@ -315,6 +315,7 @@ fn release_relative(
         &relative,
         existing.content_hash.as_deref(),
         released_id.as_deref(),
+        displaced.is_some(),
     );
     Ok(match displaced {
         Some(displaced) => ReleaseOutcome::ForceReleased { displaced },

@@ -334,7 +334,14 @@ pub(in crate::cli) fn run_lease(
                 }
                 // `left`: the agent says it is done. Not proof the process exited.
                 // Written even with nothing held: the statement is the departure.
-                let unread = msg::inbox(&root, &agent, true).ok().map(|m| m.len());
+                // Mail only, as the release warning counts it: a watch notice is
+                // not correspondence, and `inbox` would also record a queue-depth
+                // observation that this departure did not ask for.
+                let unread = msg::all_messages(&root).ok().map(|ms| {
+                    ms.iter()
+                        .filter(|m| m.to == agent && !m.read && !m.notice)
+                        .count()
+                });
                 crate::events::append(
                     &root,
                     &crate::events::Event {
@@ -656,12 +663,15 @@ fn acquire_waiting(
     let deadline = started + std::time::Duration::from_secs(budget);
     let mut announced = false;
     let mut attempt = 0u32;
-    // Who held the path at the last refusal, for the `waited` row.
+    // Who held the path at the last refusal, for the `waited` row. It can stay
+    // unknown — the holder released before we looked, or it was this agent in
+    // another worktree — so whether there was a wait at all is kept apart.
     let mut blocker: Option<lease::LeaseEntry> = None;
+    let mut refused = false;
     loop {
         let err = match lease::acquire_many(root, agent, paths, ttl, steal, note.clone()) {
             Ok(outcomes) => {
-                if blocker.is_some() {
+                if refused {
                     // D13: the acquire that ended the wait, on the path waited for.
                     let want = blocker.as_ref().map(|b| b.lease.path.as_str());
                     let cause = outcomes
@@ -688,6 +698,7 @@ fn acquire_waiting(
             Err(e) if output::code_for(&e) == 2 => e,
             Err(e) => return Err(e),
         };
+        refused = true;
         blocker = holder_of(root, agent, paths).or(blocker);
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() {

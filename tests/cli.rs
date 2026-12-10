@@ -8301,6 +8301,32 @@ fn rows_caused_by_another_row_name_its_id() {
     assert_eq!(notified.len(), 1, "{notified:?}");
     assert_eq!(notified[0]["cause"], released[0]["id"]);
 
+    // A force-release delivers under the displaced holder's name, so the
+    // forcer's run and attempt stay off those rows.
+    assert_ok(&pact(repo, "holder", &["lease", "acquire", "w.rs"]));
+    std::fs::write(repo.join("w.rs"), "c\n").unwrap();
+    let out = pact_cmd(repo, &["lease", "release", "w.rs", "--force"])
+        .env("PACT_AGENT", "forcer")
+        .env("PACT_RUN", "r-force")
+        .env("PACT_ATTEMPT", "2")
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    let forced = rows_of_kind(repo, "force-released");
+    let notified = rows_of_kind(repo, "notified");
+    assert_eq!(notified.len(), 2, "{notified:?}");
+    assert_eq!(notified[1]["cause"], forced[0]["id"]);
+    assert_eq!(
+        forced[0]["run"], "r-force",
+        "the forcer's own row keeps its run"
+    );
+    assert!(notified[1].get("run").is_none(), "{}", notified[1]);
+    assert!(notified[1].get("attempt").is_none(), "{}", notified[1]);
+    // The waiter's two unread notices are not mail: its departure says 0.
+    assert_ok(&pact(repo, "waiter", &["lease", "release", "--all"]));
+    let left = rows_of_kind(repo, "left");
+    assert_eq!(left[0]["unread"], 0, "{left:?}");
+
     // An expired takeover: `stolen` names the `expired` written just before it.
     assert_ok(&pact(
         repo,
@@ -8314,6 +8340,11 @@ fn rows_caused_by_another_row_name_its_id() {
     assert_eq!(
         stolen.last().unwrap()["cause"],
         expired.last().unwrap()["id"]
+    );
+    // The takeover's expiry says when the lease ran out, as a sweep's does.
+    assert!(
+        expired.last().unwrap()["expired_at"].is_string(),
+        "{expired:?}"
     );
 
     // A live steal: `displaced` names the `stolen` that caused it.
