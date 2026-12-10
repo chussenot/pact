@@ -272,6 +272,7 @@ pub(in crate::cli) fn run_msg(
                 });
                 return Ok(());
             }
+            msg::mark_thread_read(&root, &agent, &key, &records);
             output::emit(json, &records, |rs: &Vec<msg::Record>| {
                 rs.iter()
                     .map(render_record)

@@ -297,6 +297,20 @@ lease on src/api.rs is held by agent-01 [claude-code, sonnet-4-6] on branch wt/w
 
 instead of naming only `agent-01`.
 
+### `PACT_RUN` and `PACT_ATTEMPT` — name the workflow and the try
+
+```bash
+PACT_RUN=2026-12-10-auth PACT_ATTEMPT=1 PACT_AGENT=agent-03 … claude -p "$PROMPT"
+```
+
+The spawner knows which run it is executing and whether this is the first
+dispatch of an agent at its bead or a retry after the last one ended without a
+landing; nothing else does. Both are stamped on every row the agent writes and
+absent when unset. Re-dispatching a bead to a new agent, or after an expiry, is
+the next attempt; a renewal or a resumed session is the same one. Running
+`pact context set run <id>` as well records the run once for agents that declared
+nothing.
+
 ### `PACT_HARNESS_SUBAGENT` — declare it, or leave it unset
 
 `recount` can join a pact event to the exact harness transcript that produced it,

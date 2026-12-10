@@ -77,11 +77,11 @@ impl Kind {
     }
 }
 
-/// The ten kinds a real log carries, by what they mean.
+/// The kinds a real log carries, by what they mean.
 pub fn classify(kind: &str) -> Kind {
     match kind {
-        "acquired" | "released" | "renewed" | "watched" => Kind::Traffic,
-        "refused" | "stolen" | "expired" | "force-released" => Kind::Contention,
+        "acquired" | "released" | "renewed" | "watched" | "read" | "left" => Kind::Traffic,
+        "refused" | "waited" | "stolen" | "expired" | "force-released" => Kind::Contention,
         "notified" | "annotation" => Kind::Machinery,
         _ => Kind::Other,
     }

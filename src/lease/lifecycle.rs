@@ -629,6 +629,11 @@ pub(super) fn acquire_inner(
                         holder_worktree: existing.worktree.clone(),
                         holder_harness: existing.harness.clone(),
                         holder_model: existing.model.clone(),
+                        holder_bead: existing
+                            .note
+                            .as_deref()
+                            .and_then(crate::beads::bead_id_in)
+                            .map(str::to_string),
                         ..Default::default()
                     },
                 );
@@ -819,6 +824,11 @@ pub(super) fn acquire_inner(
                         holder_worktree: existing.worktree.clone(),
                         holder_harness: existing.harness.clone(),
                         holder_model: existing.model.clone(),
+                        holder_bead: existing
+                            .note
+                            .as_deref()
+                            .and_then(crate::beads::bead_id_in)
+                            .map(str::to_string),
                         ..Default::default()
                     },
                 );

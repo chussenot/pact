@@ -77,13 +77,49 @@ commits, the verdict, and the seconds spent in `--verify`, baseline re-run inclu
 The verdicts are `verified`, `landed-on-red` (the base was already failing and the
 merge added nothing), `unverified` (no `--verify`), `reverted` (verification failed,
 the merge was undone and the mutex kept), `revert-failed` and `already-up-to-date`.
-A merge that fails before landing anything writes no row. `pact merge --json` carries
-the same fields. Every check reads past the row: a kind it does not know is counted in
+A merge that fails before landing anything writes no row — a conflict included,
+which is why the row has no conflict count. It also names the program `--verify`
+ran (`verify_command`, the program only, never its arguments) and the target
+branch's commit as the row is written (`head`). `pact merge --json` carries the
+same fields. Every check reads past the row: a kind it does not know is counted in
 the summary and otherwise ignored.
 
 ```json
 {"at":"2026-12-09T09:14:02+00:00","agent":"c-4","kind":"merged","path":".pact/internal/merge-to-master","detail":"verified: wt/a wt/b into master as 3f2a9c1d0e4b 7a8b9c0d1e2f (verify 41.2s)","merged":[{"branch":"wt/a","bead":"pact-aaa"},{"branch":"wt/b"}],"merge_commits":["3f2a9c1d0e4b…","7a8b9c0d1e2f…"],"verdict":"verified","verify_secs":41.2}
 ```
+
+## Row identity, run and attempt, and the rows that end a wait, a read and a stay
+
+Every row written since 0.19 carries an `id`: 16 hex characters, plain FNV-1a 64
+over the row's own JSON with `id` and `chain_hash` left out. It is computed once,
+when the row is appended, and the chain hash covers it. It is never recomputed or
+backfilled, so a trim that renumbers every line leaves every id alone — refer to a
+row by its id, and by its line number only when it has none.
+
+`run` and `attempt` come from `PACT_RUN` and `PACT_ATTEMPT`, declared by whoever
+spawns the agent, like `PACT_MODEL`. pact never guesses them; an invalid value is
+dropped, not repaired.
+
+Four facts that used to be inferred are now written by the command that knows them:
+
+| Row or field | Written by | Says |
+|---|---|---|
+| `waited` | `lease acquire --wait`, once when the wait ends | `wait_secs`, `outcome` (`acquired` or `timed-out`), `holder`, `holder_bead`. The refusals its retries write are still there; this row says they were one wait |
+| `read` | `msg read`, `msg thread` | the first time an agent opens a message (`message_id`) or a thread (`thread`), with `count`. A repeat read writes nothing; a watch notice never counts; an MCP read never writes |
+| `left` | `lease release --all` | the agent says it is done: `count` released, `unread` mail. Not proof the process exited |
+| `expired_at` on `expired` | the sweep | when the lease ran out — acquire or renew plus ttl — where the row's own `at` is the sweep |
+| `holder_bead` on `refused` | the refusal | the bead the holder's note names |
+
+The summary counts how many rows carry each new field, out of the rows it belongs
+on, and how many agents said they left:
+
+```
+fields recorded  id 120/412, run 0/412, attempt 0/412, holder_bead 3/5
+left             4 of 9 agent(s) said they were done
+```
+
+A row without a field dates it to a pact that did not record it. That is never a
+finding.
 
 ## The checks
 

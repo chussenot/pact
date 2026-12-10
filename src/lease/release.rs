@@ -1320,4 +1320,28 @@ mod tests {
             "the swept lock must not be reported as a release"
         );
     }
+
+    /// The `expired` row's `at` is the sweep; `expired_at` is when the lease
+    /// actually ran out — its acquire plus its ttl.
+    #[test]
+    fn an_expiry_states_when_the_lease_ran_out_not_when_it_was_swept() {
+        let tmp = repo();
+        let root = tmp.path();
+        claim_aged(root, "agent-a", "dead.rs", 100, 3600);
+        release_all(root, "agent-a").unwrap();
+        let expired = crate::events::recent(root, 10)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.kind == "expired")
+            .unwrap();
+        let ran_out = chrono::DateTime::parse_from_rfc3339(expired.expired_at.as_deref().unwrap())
+            .unwrap()
+            .with_timezone(&Utc);
+        let swept = chrono::DateTime::parse_from_rfc3339(&expired.at).unwrap();
+        let lag = (swept.with_timezone(&Utc) - ran_out).num_seconds();
+        assert!(
+            (3499..=3501).contains(&lag),
+            "ran out 3500s before the sweep, got {lag}"
+        );
+    }
 }

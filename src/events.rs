@@ -216,8 +216,9 @@ pub struct Event {
     /// command).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subscriber: Option<String>,
-    /// `kind: "notified"` only — the bead id of the message that was sent, so
-    /// a delivery can be followed to the thread it created.
+    /// `kind: "notified"` — the id of the message that was sent, so a delivery
+    /// can be followed to the thread it created. `kind: "read"` — the message
+    /// `pact msg read` was asked for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
     /// Which revision of the managed protocol block was in force in this
@@ -453,6 +454,78 @@ pub struct Event {
     /// stays the load-bearing path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harness_subagent: Option<String>,
+    /// The workflow this row belongs to, from `PACT_RUN` (see
+    /// [`crate::harness::run`]). Declared by the spawner, never guessed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// Which try at the bead this is, from `PACT_ATTEMPT` (≥ 1). Declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<u32>,
+    /// `kind: "expired"` only — when the lease actually ran out: the last
+    /// acquire or renew plus its ttl. The row's own `at` is the sweep, which can
+    /// be hours later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expired_at: Option<String>,
+    /// `kind: "refused"`/`"waited"` — the bead the HOLDER's note names, parsed
+    /// from their lock, so a wait joins to a task dependency without a regex.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder_bead: Option<String>,
+    /// `kind: "merged"` only — the program name of the `--verify` command,
+    /// never its arguments (the `pact.beads.exec` rule in docs/telemetry.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verify_command: Option<String>,
+    /// `kind: "waited"` only — seconds the `--wait` spent, however many
+    /// internal retries it took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_secs: Option<f64>,
+    /// `kind: "waited"` only — `acquired` or `timed-out`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// `kind: "read"` only — the thread key read with `pact msg thread`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    /// `kind: "read"` on a thread — how many messages it newly marked read.
+    /// `kind: "left"` — how many leases `release --all` freed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+    /// `kind: "left"` only — unread mail addressed to the agent as it left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<usize>,
+    /// A durable reference to this row (D12): plain FNV-1a 64 over the row's
+    /// canonical JSON with `id` and `chain_hash` absent, 16 lowercase hex.
+    ///
+    /// Stamped once by [`append_bounded`], after `stamp_context` and before the
+    /// chain hash, which therefore covers it. Read from the row afterwards and
+    /// NEVER recomputed: a trim copies lines, so the id survives it, where a line
+    /// number does not. Identity, not integrity — `chain_hash` is the integrity.
+    /// Absent on rows written before it existed; nothing is backfilled.
+    ///
+    /// Last in the struct so it never sits between fields whose bytes the hash
+    /// covers, and so older rows serialize exactly as they did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+/// Plain FNV-1a 64 over `bytes`, 16 lowercase hex. Not [`chain_hash_of`], which
+/// mixes a separator between its two parts: D12 fixes the plain form so any
+/// reader can reproduce an id from the row alone.
+pub fn fnv1a64_hex(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in bytes {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// The id `ev` gets at append (D12): its canonical JSON with `id` and
+/// `chain_hash` cleared, hashed. Also the recomputation `pact audit` runs, and
+/// only on a row whose re-serialization reproduces its raw line.
+pub fn event_id(ev: &Event) -> Result<String> {
+    let mut cleared = ev.clone();
+    cleared.id = None;
+    cleared.chain_hash = None;
+    Ok(fnv1a64_hex(serde_json::to_string(&cleared)?.as_bytes()))
 }
 
 /// The kind that records **the constraints a run operated under**, as opposed to
@@ -991,6 +1064,14 @@ fn stamp_context(repo_root: &Path, ev: &mut Event) {
     // written on someone else's behalf.
     ev.harness_session = who.session;
     ev.harness_subagent = who.subagent;
+    // Declared by the spawner (D12's identity model): which workflow, which try.
+    // Two more env reads; a caller that already set them (none today) wins.
+    if ev.run.is_none() {
+        ev.run = crate::harness::run();
+    }
+    if ev.attempt.is_none() {
+        ev.attempt = crate::harness::attempt();
+    }
     // The protocol the agents in this run were actually reading — the block in
     // AGENTS.md, not the one this binary would write. `pact_version` above
     // already says which binary ran; a repo that has not re-run `pact init`
@@ -1054,6 +1135,9 @@ fn append_bounded(repo_root: &Path, ev: &Event, max_lines: usize, keep_lines: us
     // the chain attests to, so a forged line cannot strip or rewrite them and
     // still verify.
     stamp_context(repo_root, &mut stamped);
+    // After the context, before the chain (D12): the id names everything the row
+    // says, and the chain hash then covers the id.
+    stamped.id = Some(event_id(&stamped)?);
     jsonl::append(&path, &stamped, Some((max_lines, keep_lines)))
 }
 
@@ -1624,6 +1708,112 @@ mod tests {
         let got = recent(tmp.path(), 100).unwrap();
         assert_eq!(got.last().unwrap().path.as_deref(), Some("f11.rs"));
         assert_eq!(got.len(), lines);
+    }
+
+    // ------------------------------------------------------------- event ids
+
+    #[test]
+    fn fnv1a64_matches_the_golden_vectors_in_d12() {
+        assert_eq!(fnv1a64_hex(b""), "cbf29ce484222325");
+        assert_eq!(fnv1a64_hex(b"a"), "af63dc4c8601ec8c");
+        assert_eq!(fnv1a64_hex(b"foobar"), "85944171f73967e8");
+        assert_eq!(
+            fnv1a64_hex(br#"{"at":"2026-12-11T00:00:00+00:00","agent":"a","kind":"acquired"}"#),
+            "d8004ac36e8ffc9e"
+        );
+    }
+
+    /// Row-level vectors: the serialized form is pinned here, so a change to
+    /// field order or serialization fails a test instead of silently changing
+    /// what every future id means.
+    #[test]
+    fn row_level_ids_are_pinned_to_the_serialized_form() {
+        let bare = Event {
+            at: "2026-12-11T00:00:00+00:00".into(),
+            agent: "a".into(),
+            kind: "acquired".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&bare).unwrap(),
+            r#"{"at":"2026-12-11T00:00:00+00:00","agent":"a","kind":"acquired","path":null,"detail":null}"#
+        );
+        assert_eq!(event_id(&bare).unwrap(), ROW_BARE);
+        let note = Event {
+            path: Some("src/é.rs".into()),
+            detail: Some("pact-1: café ☕".into()),
+            ttl_secs: Some(2700),
+            bead: Some("pact-1".into()),
+            run: Some("r1".into()),
+            attempt: Some(1),
+            ..bare.clone()
+        };
+        assert_eq!(event_id(&note).unwrap(), ROW_NOTE);
+        let merged = Event {
+            kind: "merged".into(),
+            merged: Some(vec![MergedBranch {
+                branch: "w/a".into(),
+                bead: Some("pact-1".into()),
+            }]),
+            verdict: Some("verified".into()),
+            verify_secs: Some(12.5),
+            verify_command: Some("cargo".into()),
+            ..bare.clone()
+        };
+        assert_eq!(event_id(&merged).unwrap(), ROW_MERGED);
+        // The id and chain hash are excluded, nothing else.
+        let mut stamped = note.clone();
+        stamped.id = Some("ffffffffffffffff".into());
+        stamped.chain_hash = Some("0000000000000000".into());
+        assert_eq!(event_id(&stamped).unwrap(), ROW_NOTE);
+    }
+    const ROW_BARE: &str = "1193d246d5d9f904";
+    const ROW_NOTE: &str = "3608a621862c3ec5";
+    const ROW_MERGED: &str = "13e57160ddd3be39";
+
+    #[test]
+    fn every_appended_row_carries_a_recomputable_id_that_survives_a_trim() {
+        let tmp = tempfile::tempdir().unwrap();
+        for i in 0..12 {
+            append_bounded(tmp.path(), &ev("acquired", &format!("f{i}.rs")), 10, 6).unwrap();
+        }
+        let raw = std::fs::read_to_string(events_file(tmp.path()).unwrap()).unwrap();
+        let rows: Vec<Event> = raw
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let ids: std::collections::BTreeSet<_> =
+            rows.iter().map(|e| e.id.clone().unwrap()).collect();
+        assert_eq!(
+            ids.len(),
+            rows.len(),
+            "two rows differing in a field share an id"
+        );
+        for (line, e) in raw.lines().zip(&rows) {
+            assert_eq!(e.id.as_deref().unwrap().len(), 16);
+            assert_eq!(&event_id(e).unwrap(), e.id.as_ref().unwrap());
+            // The stored line is the canonical form plus the two excluded fields.
+            assert_eq!(serde_json::to_string(e).unwrap(), line);
+        }
+        // The chain covers the id: a tampered id breaks the chain.
+        let numbered: Vec<(usize, Event)> = rows.iter().cloned().enumerate().collect();
+        // Only the first kept line, whose predecessor the trim removed, breaks.
+        let breaks = |n: &[(usize, Event)]| -> Vec<usize> {
+            verify_chain(n).0.iter().map(|m| m.line).collect()
+        };
+        assert_eq!(breaks(&numbered), vec![0]);
+        let mut forged = numbered.clone();
+        forged[2].1.id = Some("0000000000000000".into());
+        assert_eq!(breaks(&forged), vec![0, 2]);
+    }
+
+    #[test]
+    fn a_row_written_before_ids_parses_with_none() {
+        let old: Event = serde_json::from_str(
+            r#"{"at":"2026-01-01T00:00:00Z","agent":"a","kind":"acquired","path":"x","detail":null}"#,
+        )
+        .unwrap();
+        assert_eq!((old.id, old.run, old.attempt), (None, None, None));
     }
 
     // --------------------------------------------------------- chain hashing

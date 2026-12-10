@@ -55,6 +55,8 @@ fn pact_cmd(repo: &Path, args: &[&str]) -> Command {
         "PACT_MODEL",
         "PACT_HARNESS_SESSION",
         "PACT_HARNESS_SUBAGENT",
+        "PACT_RUN",
+        "PACT_ATTEMPT",
         "CLAUDECODE",
         "CLAUDE_CODE_SESSION_ID",
     ] {
@@ -6730,6 +6732,13 @@ fn wait_blocks_until_the_holder_releases_and_then_acquires() {
         waited.as_secs() < 25,
         "a release must be noticed promptly, not at the holder's TTL: {waited:?}"
     );
+    // One `waited` row for the whole wait, however many retries it took.
+    let rows = rows_of_kind(repo.path(), "waited");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["outcome"], "acquired");
+    assert_eq!(rows[0]["holder"], "holder");
+    assert_eq!(rows[0]["path"], "a.rs");
+    assert!(rows[0]["wait_secs"].as_f64().unwrap() >= 2.0);
 }
 
 /// A wait that runs out still exits 2 with the refusal it always gave.
@@ -6740,13 +6749,25 @@ fn wait_blocks_until_the_holder_releases_and_then_acquires() {
 #[test]
 fn a_wait_that_times_out_still_exits_2_and_names_the_holder() {
     let repo = init_repo();
-    assert_ok(&pact(repo.path(), "holder", &["lease", "acquire", "a.rs"]));
+    assert_ok(&pact(
+        repo.path(),
+        "holder",
+        &["lease", "acquire", "a.rs", "--note", "x-9a2: busy"],
+    ));
 
     let out = pact(
         repo.path(),
         "waiter",
         &["lease", "acquire", "a.rs", "--wait", "2s"],
     );
+    let rows = rows_of_kind(repo.path(), "waited");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["outcome"], "timed-out");
+    assert_eq!(rows[0]["holder_bead"], "x-9a2");
+    // The refusals the retries wrote name the holder's bead too.
+    assert!(rows_of_kind(repo.path(), "refused")
+        .iter()
+        .all(|r| r["holder_bead"] == "x-9a2"));
     assert_eq!(
         out.status.code(),
         Some(2),
@@ -7163,6 +7184,10 @@ fn a_verified_batch_merge_appends_one_merged_row_with_each_beads_and_the_verify_
     );
     assert_eq!(row["merge_commits"].as_array().unwrap().len(), 2, "{row}");
     assert!(row["verify_secs"].as_f64().unwrap() >= 0.2, "{row}");
+    // What ran, by program name only, and at which commit it landed.
+    assert_eq!(row["verify_command"], "sleep", "{row}");
+    let last = row["merge_commits"][1].as_str().unwrap();
+    assert!(last.starts_with(row["head"].as_str().unwrap()), "{row}");
 
     // `--json` carries the same facts.
     let v = json_stdout(&out);
@@ -7210,6 +7235,7 @@ fn merged_rows_record_unverified_up_to_date_and_landed_on_red() {
         ["unverified", "already-up-to-date", "landed-on-red"]
     );
     assert!(rows[0].get("verify_secs").is_none(), "{}", rows[0]);
+    assert!(rows[0].get("verify_command").is_none(), "{}", rows[0]);
     assert!(rows[1]["merge_commits"].as_array().unwrap().is_empty());
     assert!(rows[2]["verify_secs"].is_number(), "{}", rows[2]);
 }
@@ -8098,4 +8124,109 @@ fn audit_reports_how_many_handoffs_were_read_and_which_beads_nobody_read() {
     let text = stdout_of(&audit(false));
     assert!(text.contains("handoffs read  1 of 2"), "{text}");
     assert!(text.contains("nobody read: m-ccc"), "{text}");
+}
+
+// ------------------------------------------------- phase 2: left, read rows
+
+fn rows_of_kind(repo: &Path, kind: &str) -> Vec<serde_json::Value> {
+    events(repo)
+        .into_iter()
+        .filter(|e| e["kind"] == kind)
+        .collect()
+}
+
+#[test]
+fn release_all_writes_one_left_row_with_what_was_freed_and_what_is_unread() {
+    let tmp = init_repo();
+    assert_ok(&pact(
+        tmp.path(),
+        "w1",
+        &["lease", "acquire", "a.rs", "b.rs"],
+    ));
+    assert_ok(&pact(
+        tmp.path(),
+        "w2",
+        &["msg", "send", "--to", "w1", "are you done?"],
+    ));
+    assert_ok(&pact(tmp.path(), "w1", &["lease", "release", "--all"]));
+    let left = rows_of_kind(tmp.path(), "left");
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0]["agent"], "w1");
+    assert_eq!(left[0]["count"], 2);
+    assert_eq!(left[0]["unread"], 1);
+    assert!(left[0].get("path").is_none_or(|p| p.is_null()));
+}
+
+#[test]
+fn a_message_read_twice_writes_one_read_row_and_a_notice_writes_none() {
+    let Some(tmp) = git_repo("read-rows") else {
+        return;
+    };
+    assert_ok(&pact(
+        tmp.path(),
+        "w2",
+        &["msg", "send", "--to", "w1", "the schema moved"],
+    ));
+    let id = json_stdout(&pact(tmp.path(), "w2", &["msg", "sent", "--json"]))[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for _ in 0..2 {
+        assert_ok(&pact(tmp.path(), "w1", &["msg", "read", &id[..8]]));
+    }
+    let reads = rows_of_kind(tmp.path(), "read");
+    assert_eq!(reads.len(), 1, "a repeat read wrote a row: {reads:?}");
+    assert_eq!(reads[0]["agent"], "w1");
+    assert_eq!(
+        reads[0]["message_id"],
+        id.as_str(),
+        "the full id, not the prefix"
+    );
+    assert_eq!(reads[0]["count"], 1);
+
+    // A watch notice is delivered and read, and never becomes a `read` row.
+    std::fs::write(tmp.path().join("n.rs"), "x").unwrap();
+    assert_ok(&pact(tmp.path(), "w1", &["watch", "add", "n.rs"]));
+    assert_ok(&pact(tmp.path(), "w3", &["lease", "acquire", "n.rs"]));
+    std::fs::write(tmp.path().join("n.rs"), "y").unwrap();
+    assert_ok(&pact(tmp.path(), "w3", &["lease", "release", "n.rs"]));
+    let store = std::fs::read_to_string(tmp.path().join(".pact/messages.jsonl")).unwrap();
+    let notice = store
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|r| r["kind"] == "watch-notice")
+        .expect("the release delivered a notice");
+    assert_ok(&pact(
+        tmp.path(),
+        "w1",
+        &["msg", "read", notice["id"].as_str().unwrap()],
+    ));
+    assert_eq!(rows_of_kind(tmp.path(), "read").len(), 1);
+}
+
+#[test]
+fn reading_a_bead_thread_writes_one_read_row_naming_the_thread() {
+    let repo = handoff_repo();
+    assert_ok(&pact(
+        repo.path(),
+        "finisher",
+        &[
+            "handoff",
+            "m-aaa",
+            "--confidence",
+            "high",
+            "--findings",
+            "the parser is done",
+        ],
+    ));
+    for _ in 0..2 {
+        assert_ok(&pact(repo.path(), "w2", &["msg", "thread", "bead:m-bbb"]));
+    }
+    let reads = rows_of_kind(repo.path(), "read");
+    assert_eq!(reads.len(), 1, "{reads:?}");
+    assert_eq!(reads[0]["agent"], "w2");
+    assert_eq!(reads[0]["thread"], "bead:m-bbb");
+    // Nothing on a thread is not a read.
+    assert_ok(&pact(repo.path(), "w2", &["msg", "thread", "bead:none"]));
+    assert_eq!(rows_of_kind(repo.path(), "read").len(), 1);
 }

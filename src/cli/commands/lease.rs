@@ -332,6 +332,24 @@ pub(in crate::cli) fn run_lease(
                         output::warn(&note);
                     }
                 }
+                // `left`: the agent says it is done. Not proof the process exited.
+                // Written even with nothing held: the statement is the departure.
+                let unread = msg::inbox(&root, &agent, true).ok().map(|m| m.len());
+                crate::events::append(
+                    &root,
+                    &crate::events::Event {
+                        at: chrono::Utc::now().to_rfc3339(),
+                        agent: agent.clone(),
+                        kind: "left".into(),
+                        detail: Some(match unread {
+                            Some(n) => format!("released {} lease(s); {n} unread", released.len()),
+                            None => format!("released {} lease(s)", released.len()),
+                        }),
+                        count: Some(released.len()),
+                        unread,
+                        ..Default::default()
+                    },
+                );
                 // The scope, resolved once, so an empty result can say WHERE it looked
                 // (finding 2). "held no leases" is a confident negative that an agent
                 // acts on by exiting — it printed that while `lease ls` showed the
@@ -634,12 +652,20 @@ fn acquire_waiting(
     let Some(budget) = wait_secs else {
         return lease::acquire_many(root, agent, paths, ttl, steal, note);
     };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(budget);
+    let started = std::time::Instant::now();
+    let deadline = started + std::time::Duration::from_secs(budget);
     let mut announced = false;
     let mut attempt = 0u32;
+    // Who held the path at the last refusal, for the `waited` row.
+    let mut blocker: Option<lease::LeaseEntry> = None;
     loop {
         let err = match lease::acquire_many(root, agent, paths, ttl, steal, note.clone()) {
-            Ok(outcomes) => return Ok(outcomes),
+            Ok(outcomes) => {
+                if blocker.is_some() {
+                    log_waited(root, agent, paths, started, "acquired", blocker.as_ref());
+                }
+                return Ok(outcomes);
+            }
             // Only a HELD path is worth waiting through. Every other failure —
             // a usage error, an unreadable lock, no git repo — is not going to
             // become true by waiting, and retrying it would turn a clear error
@@ -647,8 +673,10 @@ fn acquire_waiting(
             Err(e) if output::code_for(&e) == 2 => e,
             Err(e) => return Err(e),
         };
+        blocker = holder_of(root, agent, paths).or(blocker);
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() {
+            log_waited(root, agent, paths, started, "timed-out", blocker.as_ref());
             // The refusal the last attempt produced, unchanged: the exit code
             // stays 2 and the message still names the holder, so a caller that
             // branched on either before `--wait` existed still works.
@@ -666,6 +694,60 @@ fn acquire_waiting(
         std::thread::sleep(next_poll(root, paths, attempt).min(left));
         attempt += 1;
     }
+}
+
+/// The live lease on one of `paths` held by someone else, read with
+/// `lease::peek` so asking does not sweep anything.
+fn holder_of(root: &Path, agent: &str, paths: &[String]) -> Option<lease::LeaseEntry> {
+    lease::peek(root, true)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|e| {
+            e.lease.agent != agent
+                && !e.expired
+                && paths
+                    .iter()
+                    .any(|p| lease::normalize_path(root, p) == e.lease.path)
+        })
+}
+
+/// One `waited` row per `--wait`, however many internal retries it took: how long
+/// it waited, how it ended, and who it waited on. The refusals the retries write
+/// stay as they are; this row is what tells a reader they were one wait.
+fn log_waited(
+    root: &Path,
+    agent: &str,
+    paths: &[String],
+    started: std::time::Instant,
+    outcome: &str,
+    blocker: Option<&lease::LeaseEntry>,
+) {
+    let wait_secs = started.elapsed().as_secs_f64();
+    let path = blocker
+        .map(|b| b.lease.path.clone())
+        .or_else(|| paths.first().map(|p| lease::normalize_path(root, p)));
+    events::append(
+        root,
+        &events::Event {
+            at: chrono::Utc::now().to_rfc3339(),
+            agent: agent.to_string(),
+            kind: "waited".into(),
+            detail: Some(format!(
+                "waited {} for {}: {outcome}",
+                lease::human_secs(wait_secs.round() as i64),
+                paths.join(", ")
+            )),
+            path,
+            wait_secs: Some((wait_secs * 1000.0).round() / 1000.0),
+            outcome: Some(outcome.to_string()),
+            holder: blocker.map(|b| b.lease.agent.clone()),
+            holder_bead: blocker
+                .and_then(|b| b.lease.note.as_deref())
+                .and_then(crate::beads::bead_id_in)
+                .map(str::to_string),
+            ..Default::default()
+        },
+    );
 }
 
 /// How long to sleep before attempt `attempt`: gentle backoff, never past the

@@ -334,7 +334,6 @@ fn remember_head(repo_root: &Path, head: Option<String>) {
 /// `pact ui` test constructing an `App` wiped this module's own cache assertions
 /// mid-test from another thread. Nothing needs a wider invalidation than the repo
 /// it is looking at, so nothing gets one.
-#[cfg_attr(not(feature = "ui"), allow(dead_code))]
 pub fn forget_head(repo_root: &Path) {
     if let Ok(mut map) = head_cache().lock() {
         map.remove(repo_root);

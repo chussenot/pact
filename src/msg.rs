@@ -363,15 +363,17 @@ fn cursor(repo_root: &Path, agent: &str) -> Cursor {
         .unwrap_or_default()
 }
 
-/// Record `ids` as read by `agent`, at `now`. Idempotent.
-fn remember_read(repo_root: &Path, agent: &str, ids: &[String], now: &str) -> Result<()> {
+/// Record `ids` as read by `agent`, at `now`. Idempotent. Returns the ids this
+/// call newly marked — the first reads, which are what a `read` row records.
+fn remember_read(repo_root: &Path, agent: &str, ids: &[String], now: &str) -> Result<Vec<String>> {
     let mut cur = cursor(repo_root, agent);
-    let mut changed = false;
-    for id in ids {
-        changed |= cur.read.insert(id.clone(), now.to_string()).is_none();
-    }
-    if !changed {
-        return Ok(());
+    let fresh: Vec<String> = ids
+        .iter()
+        .filter(|id| cur.read.insert((*id).clone(), now.to_string()).is_none())
+        .cloned()
+        .collect();
+    if fresh.is_empty() {
+        return Ok(fresh);
     }
     let path = cursor_path(repo_root, agent);
     let dir = path.parent().context("read cursor has no parent")?;
@@ -383,7 +385,63 @@ fn remember_read(repo_root: &Path, agent: &str, ids: &[String], now: &str) -> Re
     std::fs::write(&tmp, serde_json::to_string(&cur)?)
         .with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, &path).with_context(|| format!("renaming into {}", path.display()))?;
-    Ok(())
+    Ok(fresh)
+}
+
+/// Append one `read` row for what `agent` just opened for the first time.
+///
+/// Once per (agent, message): `fresh` holds only ids the cursor did not already
+/// have, so a repeat read writes nothing. Watch notices never count — one recorded
+/// run delivered 369 of them, and the ledger's 5000-line cap is shared. Reads over
+/// MCP never reach here: they do not mark anything read (docs/mcp.md).
+fn log_first_reads(
+    repo_root: &Path,
+    agent: &str,
+    records: &[&Record],
+    fresh: &[String],
+    message_id: Option<String>,
+    thread: &str,
+) {
+    let count = records
+        .iter()
+        .filter(|r| r.kind != NOTICE && fresh.contains(&r.id))
+        .count();
+    if count == 0 {
+        return;
+    }
+    crate::events::append(
+        repo_root,
+        &crate::events::Event {
+            at: Utc::now().to_rfc3339(),
+            agent: agent.to_string(),
+            kind: "read".into(),
+            detail: Some(format!("read {count} message(s) on {thread}")),
+            message_id,
+            thread: Some(thread.to_string()),
+            count: Some(count),
+            ..Default::default()
+        },
+    );
+}
+
+/// Mark a thread's records read for `agent`, as `pact msg thread` shows them, and
+/// record the first read. A handoff is addressed to nobody, so this cursor entry is
+/// the only trace that its inheritor opened it.
+pub fn mark_thread_read(repo_root: &Path, agent: &str, thread: &str, records: &[Record]) {
+    let ids: Vec<String> = records.iter().map(|r| r.id.clone()).collect();
+    match remember_read(repo_root, agent, &ids, &Utc::now().to_rfc3339()) {
+        Ok(fresh) => log_first_reads(
+            repo_root,
+            agent,
+            &records.iter().collect::<Vec<_>>(),
+            &fresh,
+            None,
+            thread,
+        ),
+        Err(e) => output::warn(&format!(
+            "warning: could not mark thread {thread} read: {e:#}"
+        )),
+    }
 }
 
 /// Whether any read cursor exists on this machine. Looks only; creates nothing.
@@ -962,7 +1020,15 @@ pub fn read_thread(repo_root: &Path, agent: &str, id: &str) -> Result<Vec<Messag
     // `lease::verify_own_lease` makes). A local file write that returns `Ok` IS that
     // proof, so the verification pass goes with the subprocess it was guarding.
     let marked = match remember_read(repo_root, agent, &ids, &now.to_rfc3339()) {
-        Ok(()) => true,
+        Ok(fresh) => {
+            // The full id, not the prefix the caller typed.
+            let asked = shown
+                .iter()
+                .find(|r| r.id.starts_with(id))
+                .map(|r| r.id.clone());
+            log_first_reads(repo_root, agent, &shown, &fresh, asked, &thread);
+            true
+        }
         Err(e) => {
             output::warn(&format!(
                 "warning: could not mark thread {thread} read: {e:#}"
@@ -1005,7 +1071,7 @@ pub fn read_thread(repo_root: &Path, agent: &str, id: &str) -> Result<Vec<Messag
 #[cfg(feature = "ui")]
 pub fn mark_read_by_id(repo_root: &Path, agent: &str, id: &str) -> Result<()> {
     let record = resolve_id(repo_root, id)?;
-    remember_read(repo_root, agent, &[record.id], &Utc::now().to_rfc3339())
+    remember_read(repo_root, agent, &[record.id], &Utc::now().to_rfc3339()).map(drop)
 }
 
 /// Which `pact watch` notices an inbox listing should include.

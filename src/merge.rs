@@ -117,6 +117,18 @@ pub struct MergeOutcome {
     /// Seconds spent in `--verify`, baseline re-run included; absent when none ran.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verify_secs: Option<f64>,
+    /// The program the `--verify` command runs, never its arguments (the
+    /// `pact.beads.exec` rule in docs/telemetry.md); absent without `--verify`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verify_command: Option<String>,
+}
+
+/// `mise` for `FOO=1 mise run check --fast`: the first word that is not an
+/// environment assignment, without its directory. Arguments can carry paths and
+/// secrets; the program name says what ran.
+fn program_name(command: &str) -> Option<String> {
+    let word = command.split_whitespace().find(|w| !w.contains('='))?;
+    Some(word.rsplit('/').next().unwrap_or(word).to_string())
 }
 
 /// A merged bead with dependents that nobody has handed findings to.
@@ -541,6 +553,7 @@ pub fn merge(
         verified: None,
         verdict: String::new(),
         verify_secs: None,
+        verify_command: verify.and_then(program_name),
     };
 
     // Contention raises with pact's own exit 2 and its holder/remaining
@@ -617,6 +630,16 @@ fn record_merged(repo_root: &Path, o: &MergeOutcome) {
             merge_commits: Some(o.merge_commits.clone()),
             verdict: Some(o.verdict.clone()),
             verify_secs: o.verify_secs,
+            verify_command: o.verify_command.clone(),
+            // The target branch's commit as the row is written: the last merge
+            // commit when it landed, the restored base when it was reverted.
+            head: {
+                // `head_short` caches per process, and this process just moved HEAD:
+                // without this the row (and the mutex release after it) would name
+                // the commit from before the merge.
+                crate::git_history::forget_head(repo_root);
+                crate::git_history::head_short(repo_root)
+            },
             ..Default::default()
         },
     );
@@ -923,6 +946,16 @@ pub fn warn_if_unproven(o: &MergeOutcome) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn verify_command_is_the_program_name_and_never_its_arguments() {
+        assert_eq!(program_name("mise run check").as_deref(), Some("mise"));
+        assert_eq!(
+            program_name("RUST_LOG=1 ./scripts/ci.sh --token=s3cret").as_deref(),
+            Some("ci.sh")
+        );
+        assert_eq!(program_name("   "), None);
+    }
     use super::*;
 
     /// A real repository, because every one of these paths is a git operation

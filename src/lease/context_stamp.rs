@@ -247,9 +247,21 @@ pub(super) fn log_event(
             worktree: holder.and_then(|h| h.worktree.clone()),
             harness: holder.and_then(|h| h.harness.clone()),
             model: holder.and_then(|h| h.model.clone()),
+            // When the lease ran out — its last acquire or renew plus its ttl —
+            // because this row's own `at` is whenever somebody swept the lock.
+            expired_at: (kind == "expired")
+                .then(|| holder.and_then(lapse_time))
+                .flatten(),
             ..Default::default()
         },
     );
+}
+
+/// `acquired_at + ttl_secs`, the moment a lease lapsed; `None` if the lock's
+/// timestamp does not parse, never a guess.
+fn lapse_time(lease: &LeaseInfo) -> Option<String> {
+    let at = chrono::DateTime::parse_from_rfc3339(&lease.acquired_at).ok()?;
+    Some((at + chrono::Duration::seconds(lease.ttl_secs as i64)).to_rfc3339())
 }
 
 // ---------------------------------------------------------------------------
