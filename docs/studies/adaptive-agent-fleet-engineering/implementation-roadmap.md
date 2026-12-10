@@ -16,18 +16,22 @@ Baseline: pact 0.18.0, recount 0.3.0. Revised 2026-12-10. The order changed:
 recount first learns to read what pact already writes, and pact gains nothing
 until that is true.
 
-**Status, 2026-12-10.** Phases 0 to 2 are implemented on branches under review;
-none is merged or released. Each phase below says what it left out.
+**Status, 2026-12-10 (Phase 1 closure and Phase 2 audit).** Phases 0 to 2 are
+merged and released. Phase 1 is **closed** against its definition of done,
+with the [acceptance record](#phase-1-acceptance-record) below; the two recount
+commits that closed it are on `cc/zen-knuth-fgolc0` and take effect when that
+branch merges. Phase 2 is complete except `dispatched`, deferred on purpose.
+Phase 3 has not started.
 
-| Phase | Repository | Branch | Base |
-|---|---|---|---|
-| 0 and 1 | recount | `feat/phase-1-execution-intelligence` | `master` |
-| 2, recount's side | recount | `feat/phase-2-read-recorded-rows` | the Phase 1 branch |
-| 2 | pact | `feat/phase-2-coordination-instrumentation` | `master` |
+| Phase | Released in | Merged as |
+|---|---|---|
+| 0 and 1 | recount 0.4.0 | recount PRs #19, #21 |
+| 2, recount's side | recount 0.4.1 | recount PR #20; aborted merges and removed worktrees in PR #22, unreleased |
+| 2 | pact 0.19.0 | pact PR #42 and its predecessors |
+| 1, closure | — | recount `cc/zen-knuth-fgolc0`: 9f7afae, 4784e2c |
 
-No released binary writes or reads the Phase 2 fields yet: pact 0.18.0 and
-recount 0.3.0 are the latest releases, and the versions that carry this work
-are cut after the merges.
+A development build stamps the version it was cut from, so tell what a row
+records by its fields, never by `pact_version` (`docs/audit.md`).
 
 ## Shape of the plan
 
@@ -95,8 +99,56 @@ provenance, and two runs can be compared.
 **Expected benefit.** Tokens per verified task (R5) and re-touch rate (X9)
 exist; Experiments C and E can run on recorded history.
 
-**Status.** Implemented except the execution graph, which by its own condition
-waits for a second analysis that needs it.
+**Status.** **Closed 2026-12-10.** Every row of the table above is implemented
+except the execution graph, which is conditionally deferred (below) and was
+never a condition of the definition of done.
+
+### Phase 1 acceptance record
+
+Audited 2026-12-10 against recount `master` at 9f981ad, then against
+`cc/zen-knuth-fgolc0`. **At 9f981ad the definition of done was not met:**
+`friction --compare` carried a value per key and a kind on 4 of its 19 keys,
+and no source or coverage on any; the five outcome counts were bare integers.
+Two commits close it:
+
+- **9f7afae** — every compared number carries `kind`, `sources` and
+  `coverage`; a delta between unlike evidence carries a `caution`; outcome
+  counts become figures (`plan.outcome_figures`). Refs `recount-7m4`.
+- **4784e2c** — found by dogfooding 9f7afae on recount's own ledger: a tracker
+  export committed in August and never updated was read as evidence that
+  December's beads were not closed. An export now speaks for a bead only if it
+  reaches the bead's first activity; otherwise the close-dependent counts are
+  `estimated` and say why.
+
+| Criterion | Evidence (recount tests) |
+|---|---|
+| Two runs of one plan compare with one command, every number with kind, source and coverage | `tests/pact_018.rs::two_runs_of_one_plan_compare_with_every_number_carrying_its_evidence`; `compare::tests::every_known_number_carries_kind_sources_and_its_coverage` |
+| Unknowns stay unknown | `compare::tests::a_sum_with_one_unknown_row_is_unknown_not_partial`; `tokens_without_usage_lines_are_unknown_not_zero` |
+| Missing evidence is never zero | `incomplete_transcripts_are_unknown_not_zero`; `a_missing_receipt_is_unknown_never_unread`; no git yields `null` (`progress.rs`) |
+| Partial coverage is visible | coverage `o/e` on every figure and in the compare digest; the fixture compare asserts `tool_secs` coverage 0 |
+| Observed, derived, estimated and proxy stay distinct | `Kind` in `figure.rs`; `outcome_figures_estimate_what_rests_on_a_missing_record`; re-touch rate is `proxy` (`progress.rs`) |
+| No git or no transcripts breaks nothing else | `trailers_files_and_an_amend_are_read_once_each` and the no-git case; dogfood on pact's ledger with no transcripts and a shallow clone |
+| Re-touch is never proven rework | `overlap_is_a_fact_and_retouch_a_candidate`; the digest prints "re-touch candidates (not rework)" |
+| Parent and subagent tokens are not double-counted | `parent_and_subagent_are_summed_apart_and_each_request_once`; `the_same_transcript_twice_counts_nothing_twice` |
+| Stall detection has negative cases | `a_busy_quiet_stretch_is_a_stall_and_a_long_edit_is_not`; `a_long_single_build_is_not_a_stall` |
+
+Verification on `cc/zen-knuth-fgolc0` at 01618a8: `cargo fmt --check`,
+`cargo clippy --all-targets -- -D warnings`, 273 tests passed and 0 failed
+(4 benchmarks ignored), `scripts/check-docs.sh` clean; `scripts/check-lines.sh` warnings are
+the ones `master` already had. Dogfood: on pact's ledger (fresh tracker export)
+outcomes stay `derived`; on recount's (stale export) they become `estimated`
+with the export's last row named.
+
+### The execution graph: conditionally deferred
+
+Not built, and not a Phase 1 blocker. D4 already fixes what it would be — derived
+in memory, never persisted — and the joins it would hold exist today in the
+analyses that need them (plan edges for the critical path, the transcript join,
+git overlap), each with its own tests. A graph module would be a third copy of
+the plan join with no reader. **Reopen** when a second analysis needs a join
+the first one built: concretely, dependency-guided attribution (Phase 4) or a
+question no single report answers, such as "which waits sat on the critical
+path".
 
 ## Phase 2 — Coordination instrumentation (pact)
 
@@ -131,21 +183,58 @@ fallback, print which one a finding used; `--event-id`.
 
 No task closure row and no `pact verify` are in this phase: see D15 and D17.
 
-**Status.** Implemented except two items:
+**Status, audited 2026-12-10.** Released in pact 0.19.0 except two items,
+each now an explicit decision:
 
-- **`pact plan dispatch` and the `dispatched` row are deferred** (`pact-892`).
-  Whether dispatch belongs in pact is the open question above, and the first
-  real run on the new pact should show whether the inference is good enough.
-  Until a `dispatched` row exists, recount reports
-  `ready_to_first_observed_activity`, an inference from the bead's first row,
-  and never a dispatch delay. The "done when" above is therefore met for
-  departure and expiry, not for dispatch.
-- **`conflicts` on `merged`** (D17) is not written. `verify_command` and `head`
-  are.
+- **`pact plan dispatch` and the `dispatched` row stay deferred** (`pact-892`).
+  The one fleet run on 0.19 (`2026-12-10-p2fleet`) gives no evidence that
+  `ready_to_first_observed_activity` misleads: each of its four worker beads'
+  first row is that worker's own acquire, within three seconds of the others
+  in its wave (pact-59j, gated on pact-r69, five minutes later), and no
+  finding needed the spawn decision. recount
+  reports that figure, an inference from the bead's first row, and never a
+  dispatch delay. **Reopen** when a run shows a bead whose first row is not
+  its agent's first act (an orchestrator leasing on a worker's behalf, as in
+  `tests/fixtures3/plan/`), or when an experiment needs spawn latency or
+  attempts per bead (T4, Q5, R8) as measured rather than estimated.
+- **`conflicts` on `merged` is not adopted** (D17, revised). A merge git cannot
+  combine is aborted and writes **no** `merged` row, so the field would always
+  be 0. A failed attempt is already visible as a merge-mutex hold with no
+  `merged` row, which recount reads (`352b80e`). Evidence: one such attempt in
+  five on the only run with `merged` rows, a textual conflict on
+  `tests/cli.rs` whose contention recount had already reported as a lease
+  wait; the collision that cost real runs produced no conflict marker at all
+  ([field-runs.md](../field-runs.md)).
+
+The definition of done is met for departure, expiry, waits and reads, and
+`pact audit` prints the coverage of every new field — `cause` included since
+this audit — over the rows it belongs on. It is not met for dispatch, by the
+decision above.
+
+Regression tests for the fleet-run fixes: directory holds credited in
+`commit-correlation` (`a_directory_hold_is_credited_with_commits_under_it`,
+`…_does_not_cover_a_sibling_sharing_its_name_prefix`); `--wait` retries not a
+storm (`refusals_inside_a_waited_window_are_not_a_storm`); bare-repository
+limits (`doctor_says_the_logs_cannot_be_committed_from_a_bare_repository_worktree`);
+takeover attribution (`takeover_row_keeps_the_takers_bead`); and the unleased
+file blind spot, pinned as documented rather than fixed
+(`a_commit_to_a_never_leased_path_is_never_flagged`).
 
 recount reads every field that is written, prefers it to its inference, and
-reads `cause` where the writer records one (step 4 of the event model's
-migration) and the structured handoff fields as presence only (step 5).
+says which it used: a `waited` row's `cause` ties it to its acquire before the
+time window does; a `stolen` row's `cause` decides a takeover even when the
+row it names was trimmed, and a missing one falls back to the expiry written
+just before; `read` rows count as read receipts; an aborted merge is not a
+landing; transcripts of removed worktrees are recovered from the ledger. The
+structured handoff fields are read as presence only (step 5). `holder_bead` is
+shown by `recount explain` but not yet used to name the contended bead in a
+lease-wait finding.
+
+**Experiment D is ready to run** — protocol, measures and pilot record in
+[experiment-d.md](experiment-d.md). recount gained the one figure it lacked,
+the handoff as an edge with its receiver's read and first activity
+(`plan.handoffs`, 01618a8). The two pilots so far were uncontrolled and support
+no finding.
 
 ## Phase 3 — Explainable advisory scheduling (pact)
 

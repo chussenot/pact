@@ -21,7 +21,12 @@ The reference for [the study](../adaptive-agent-fleet-engineering.md), section
   whenever one input is an estimate — most often the close.
 - **Status**: *now* (computable from pact 0.18 + recount 0.3 output), *reader*
   (data is on disk, recount does not read it yet), *new* (needs a proposed
-  row).
+  row). The column is the 2026-12-10 baseline and is kept as written. Since
+  then pact 0.19.0 writes every Phase 2 row except `dispatched` and recount
+  0.4.1 reads them, so a *new* metric that needs only `waited`, `read`, `left`,
+  `expired_at`, `holder_bead`, `cause`, `id`, `run` or `attempt` is computable
+  on a run made with them. Metrics that need `dispatched` (T4 measured, Q5,
+  R8) stay estimated or absent: see D11.
 - Aggregation is **run** or **task** unless stated. No metric here is defined
   per agent for the purpose of comparison between agents.
 - Every metric is reported with its **coverage**: over how many of the
@@ -136,7 +141,7 @@ X9 is a proxy, and the words around it are not interchangeable.
 |---|---|---|
 | File overlap | Two attempts touched one file, at any time | Ledger holds; git |
 | Concurrent overlap | Their holds or commits overlapped in time | Ledger holds; pact's `ConcurrentWrite` audit check (`src/audit/checks/`) |
-| Conflicting change | The merge could not combine them | Not recorded today; a `conflicts` count on `merged` is proposed |
+| Conflicting change | The merge could not combine them | No `merged` row is written; the attempt shows as a merge-mutex hold with no `merged` row. A `conflicts` count was proposed and not adopted (D17) |
 | Repeated work | Two attempts did the same thing | Not derivable; needs a reader |
 | Rework | Later work that exists because earlier work was wrong | Not derivable; needs a reader |
 

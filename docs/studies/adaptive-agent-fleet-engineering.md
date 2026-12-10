@@ -631,7 +631,7 @@ flowchart LR
 | Files | `file.changed` | git, plus `content_hash` at acquire and release |
 | Verification | `verification.started`, `.completed`, `.failed` | **The `merged` row.** It already carries a verdict and a duration; two provenance fields are added. No separate row and no `pact verify` command (decision C) |
 | Retry / recovery | `retry.scheduled`, `.started`, `recovery.started`, `.completed` | `dispatched` with `attempt > 1`; `reclaimed` exists. No scheduler exists to emit "scheduled" |
-| Integration | `integration.started`, `.completed`, `.failed` | `merged` exists, with six verdicts and `verify_secs`. Add `conflicts` (a count) to it |
+| Integration | `integration.started`, `.completed`, `.failed` | `merged` exists, with six verdicts and `verify_secs`. Add `conflicts` (a count) to it — *not adopted after the Phase 2 audit: see D17* |
 
 ### The four new rows
 
@@ -1097,6 +1097,8 @@ high-variance and no paper above reports a variance we can borrow. **Recorded**:
 | Instrumentation | `read` with thread, keyed transcripts, structured fields |
 | Success | Lower rediscovery with first-pass rate not lower; also report compliance — how often the fields were actually filled |
 | Confounders | A longer prompt changes behaviour by itself; add an arm with equally long but unstructured guidance |
+
+The protocol for running it, and the pilots so far: [experiment-d.md](adaptive-agent-fleet-engineering/experiment-d.md).
 
 #### E — Communication effectiveness
 

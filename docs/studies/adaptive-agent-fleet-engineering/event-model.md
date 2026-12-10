@@ -13,6 +13,12 @@ Phase 0, which changes recount only
 ([phase-0-implementation-spec.md](phase-0-implementation-spec.md)); the rows
 and fields below are Phase 2.
 
+**Status, 2026-12-10.** pact 0.19.0 writes every row and field on this page
+except two: `dispatched` is deferred (`pact-892`, see D11) and `conflicts` on
+`merged` is not adopted (see D17). recount 0.4.1 reads what is written.
+"Proposed" below is the design as written before implementation; `docs/audit.md`
+is the reference for what pact writes.
+
 Revised 2026-12-10: the `closed` and `verified` rows and the `declared` field
 are withdrawn, and the `id` format is decided.
 
@@ -122,6 +128,9 @@ them back.
 
 ### `dispatched`
 
+**Deferred** (`pact-892`): not written by pact 0.19.0. See D11 for the evidence
+that would bring it forward.
+
 | | |
 |---|---|
 | Producer | The orchestrator: `pact plan dispatch <bead> --to <agent> [--attempt N] [--model M]` |
@@ -184,7 +193,7 @@ Neither row is proposed any more.
 |---|---|---|---|---|
 | `expired` | `expired_at` | RFC 3339 | last acquire or renew `at` + `ttl_secs` | The row's own `at` is the sweep time, possibly hours later |
 | `refused` | `holder_bead` | string | the holder's lock, where the note is | Joins a wait to a task dependency |
-| `merged` | `conflicts` | integer | `git merge` result | Integration friction beyond pass/fail |
+| `merged` | `conflicts` | integer | `git merge` result | **Not adopted** (D17): a conflicting merge is aborted and writes no `merged` row, so the count would always be 0 |
 | `merged` | `verify_command` | string | the program name of the `--verify` command, never its arguments (the rule `docs/telemetry.md` applies to `pact.beads.exec`) | A verification should say what ran |
 | `merged` | `head` | string | the target branch's commit after the merge | A verification should say at which commit |
 
@@ -273,7 +282,7 @@ reader, not one connector per runtime. That is the same choice
 | 0 | 0 | Nothing | Read and use what 0.18 already writes; the line number stays the row reference |
 | 1 | 2 | Stamp `id`, `run`, `attempt` | Read them; keep `--event-line`, add `--event-id` |
 | 2 | 2 | Write `read`, `left`, `waited`; add `expired_at`, `holder_bead`, `verify_command`, `head` on `merged` | Prefer a recorded row; fall back to today's inference when absent; say which in the finding |
-| 3 | 2 | `pact plan dispatch` | Read `dispatched` |
+| 3 | 2 | `pact plan dispatch` — **deferred** | Read `dispatched`; until then report `ready_to_first_observed_activity` |
 | 4 | 2 | `cause` on the row kinds above | Use recorded edges before inferred ones |
 | 5 | 2 | Structured handoff flags | Report field presence |
 
