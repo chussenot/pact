@@ -30,7 +30,13 @@ tag, so "released" and "current" are the same thing throughout.
 **Revised 2026-12-11** after a second inspection of both repositories. Five
 open questions were decided and three proposals withdrawn: there is no
 `closed` row, no `verified` row and no `pact verify` command, and the plan
-snapshot gains no file lists. The first milestone changes recount only. See
+snapshot gains no file lists. The first milestone changes recount only. A
+hardening pass the same day added an evidence contract — every reported figure
+states its kind, sources, coverage and limits — and one correction of
+vocabulary that applies throughout this document: what recount 0.3.0 calls
+`dispatch-delay` is the interval from ready to the **first observed ledger
+activity**. No dispatch is recorded today, so wherever "dispatch delay"
+appears below as something already measured, read that interval. See
 [phase-0-implementation-spec.md](adaptive-agent-fleet-engineering/phase-0-implementation-spec.md).
 
 ## How to read this document
@@ -1222,25 +1228,30 @@ target.
 Records are in
 [architecture-decisions.md](adaptive-agent-fleet-engineering/architecture-decisions.md).
 
+### Questions settled as to timing
+
+None of these blocks Phase 0.
+
+| Question | Position | When |
+|---|---|---|
+| Is `pact plan next` a planner? | Read-only, deterministic, advisory; its JSON says `"advisory": true` | Phase 3 |
+| Is the tracker's export reliable? | Its absence is the normal case. recount reports closure coverage and how to enable the export before a run | Phase 0, task R6 |
+| What do usage and duration fields mean? | Characterized from transcripts, cross-checked against OpenTelemetry where one session can be captured by hand. OpenTelemetry is a second witness, not the truth | Phase 0, task R8; gates Phase 1 token accounting |
+| Should the ledger cap be per run? | Not yet. The global cap stays; recount reports the policy and never claims a trim it cannot show | Revisit after run identity exists |
+| Should annotations address rows by `id`? | Write `covers_ids` beside `covers_lines`; readers prefer ids; no backfill | Phase 2 |
+| Who owns the experiment workload? | A separate repository. recount analyses; a person records the policy decision | Phase 4 |
+| Neutral ledger format now? | No. Requirements are noted; the format waits for a second runtime | Deferred |
+
 ### Questions still open
 
 1. **Is `pact plan dispatch` acceptable**, given "pact lints a plan, it does
    not make one"? It records a decision the orchestrator made; it makes none.
    Needed before Phase 2.
-2. **Does the neutral ledger format get specified now or when a second runtime
-   appears?** This study recommends the document now and the adapter later.
-3. **Who owns the experiment workload** — a third repository, or
-   `scripts/fleet-sim.sh` extended?
-4. **What do the transcript's usage and duration fields mean exactly?** Six
-   points are listed in the Phase 0 specification; task R8 answers them.
-5. **Should annotations address rows by `id`** once it exists, given that
-   `covers_lines` refers to numbers the trim can shift?
-6. **Is `.beads/interactions.jsonl` complete enough to rely on?** It is
-   written only where the tracker's audit trail is on; recount must treat it
-   as optional, and how often it is present across real repositories is
-   unmeasured.
-7. **Should the 5000-line cap be per run?** A long run loses its early rows
-   unless it is checkpointed by commit.
+2. **Can an authentic 0.17 ledger be committed as a fixture?** Several exist
+   in other repositories; committing one publishes their agent names and
+   paths.
+3. **The exact serialized form of a row** that the event id hashes must be
+   pinned by a test before Phase 2 (D12).
 
 ## 18. References
 

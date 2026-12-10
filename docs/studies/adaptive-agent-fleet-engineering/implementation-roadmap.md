@@ -43,7 +43,7 @@ The full specification, task by task, is
 | | |
 |---|---|
 | pact changes | **None in code** |
-| recount changes | Tasks R1–R9: a fixture written by the real 0.18 binary; merges, verdicts and verify time from the `merged` row; `reclaimed`, expiry and refusal detail in hold reconstruction; plan `additions`; `context` rows; closes from the tracker's export; `explain` showing what a row states; usage fields characterized |
+| recount changes | Tasks R1–R9: a fixture written by the real 0.18 binary with a hand-written `truth.json`; an evidence contract on every figure (kind, sources, coverage, limitations); closure coverage; retention state; `dispatch-delay` renamed `ready_to_first_observed_activity`; merges, verdicts and verify time from the `merged` row; `reclaimed`, expiry and refusal detail in hold reconstruction; plan `additions`; `context` rows; closes from the tracker's export; `explain` showing what a row states; usage fields characterized |
 | Documentation | Done with the specification: `docs/audit.md` (a refusal does write a row), `docs/plan.md` (why the snapshot holds no files), the study documents. In recount: `format-notes.md` gains the usage section; `friction.md` and `limitations.md` follow the code |
 | New events | None |
 | CLI changes | None |
@@ -59,7 +59,7 @@ provenance, and two runs can be compared.
 
 | Change | Where | Effort |
 |---|---|---|
-| Token accounting, deduplicated by `message.id`, per session and model; coverage printed | `recount/src/activity.rs` | M |
+| Token accounting per session and model, with the deduplication and subagent rules R8 established; **blocked until R8 answers them**; coverage printed | `recount/src/activity.rs` | M |
 | Time accounting stated once: tool time, waiting-in-tool time, unattributed time; `turn_duration` used only as R8 characterized it | `recount/src/friction/transcript.rs` | S |
 | Per-task outcome in `BeadRow`: `verified-merged`, `merged-unverified`, `closed-unmerged`, `abandoned`, `open` | `recount/src/friction/plan.rs` | S |
 | Progress signal per attempt: commits in the hold's `head` range, files written, test runs seen in the transcript | new `recount/src/friction/progress.rs` | M |
@@ -112,7 +112,7 @@ fallback, print which one a finding used; `--event-id`.
 | Tests | `tests/cli.rs` end to end per row; `tests/events_log.rs` for chain integrity, id stability across a forced trim, and an unset environment leaving fields absent; a repeat read writes one row; MCP reads write none; no new high-cardinality OTel attribute |
 | Dependencies | Phase 0. `id` before `cause` |
 | Risks | Row volume against the 5000-line cap — one recorded run delivered 369 notices, which is why `read` skips them. `PACT_RUN` goes undeclared at first, as `PACT_MODEL` did. `dispatched` is the one explicit step and may be skipped: measure it. Whether `plan dispatch` belongs in pact is still an open question |
-| Done when | On a run made with the new pact, recount reports no estimated duration for dispatch delay, departure or expiry, and `pact audit` prints how many rows carry each new field |
+| Done when | On a run made with the new pact, dispatch delay, departure and expiry are derived from recorded rows instead of estimated, and `pact audit` prints how many rows carry each new field. Closure still depends on the tracker's export and token figures on the transcript: Phase 2 does not make those exact |
 
 No task closure row and no `pact verify` are in this phase: see D15 and D17.
 
@@ -152,7 +152,7 @@ recorded result, approved by a person.
 |---|---|---|
 | Recommendations as structured JSON: finding kinds, evidence, proposed `policy.*` change, validation level | `recount/src/cmd/friction.rs` | M |
 | `recount experiment --repo . --id <e>`: group runs by `experiment` and `arm`, compare the metric named in advance and the guardrails | new `recount/src/cmd/experiment.rs` | L |
-| Experiment workload: fixed commit, task list, verify command per task, seeded faults | extend `scripts/fleet-sim.sh` and `scripts/chaos.sh`, or a separate repository | L |
+| Experiment workload: fixed commit, task list, verify command per task, seeded faults | **a separate repository** — the harness stays outside the two tools it evaluates | L |
 | Promotion: a human or orchestrator runs `pact context set policy.<name> <value>`; recount never writes | — | — |
 | A page per validated policy: the experiment and its numbers | `docs/studies/` | S each |
 | Dependency-guided attribution over the graph | `recount/src/graph.rs` | L — after Experiment F's harness exists |
@@ -197,3 +197,6 @@ recorded result, approved by a person.
 - A `closed` row, a `verified` row, or a `pact verify` command.
 - File lists in the plan snapshot.
 - A third transcript connector before a second harness is in real use.
+- A neutral ledger format before a second coordination runtime exists.
+- An OpenTelemetry pipeline. OpenTelemetry is a cross-check for R8 and a
+  possible export target later, never pact's event model.

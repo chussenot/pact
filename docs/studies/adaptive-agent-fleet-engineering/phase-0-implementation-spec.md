@@ -30,6 +30,11 @@ In scope:
 4. Four semantic definitions later phases build on: event identity, run and
    attempt, task closure, verification.
 5. Corrections to documentation that was wrong.
+6. One small evidence contract: every figure in `friction --json` says how it
+   was obtained, over what population, and what it cannot tell.
+
+The scope is nine tasks, R1–R9, and stays nine. The hardening pass of
+2026-12-11 added requirements to those tasks and added none.
 
 **Phase 0 changes no pact runtime code.** Every code task is in recount. The
 only pact changes are documentation, and they were made with this
@@ -65,46 +70,148 @@ as the close and its module comment says pact writes it "when the bead is
 closed in bd" (`recount/src/friction/plan.rs`). That is the conflation task R6
 removes.
 
+### Evidence contract
+
+The governing rule: every number is explainable, every inference is labelled,
+every unknown stays visible. It is specified once, here, and it is small on
+purpose — a shape for recount's own JSON, not a telemetry schema and not a
+protocol shared with pact.
+
+A **figure** is any number a reader could act on: a run total, a rate, a
+per-bead interval. Each is an object:
+
+```json
+{
+  "value": 1840,
+  "unit": "seconds",
+  "kind": "derived",
+  "sources": ["merged-row", "bead-closed"],
+  "coverage": {
+    "observed": 7,
+    "eligible": 9,
+    "population": "beads in the plan snapshot with a landed merged row"
+  },
+  "limitations": ["2 beads have no tracker close and are excluded"]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `value` | A number, or `null` when unknown. **Never zero for unknown** |
+| `unit` | `seconds`, `count`, `ratio`. Nothing else in Phase 0 |
+| `kind` | `observed` — the value is stated by a source (a verdict, `verify_secs`). `derived` — calculated from observed facts only (a hold's length from its two rows). `estimated` — at least one input is inferred. `proxy` — a related signal stands in for the fact of interest |
+| `sources` | One or more, **every** source the value depends on. A figure built from two sources names both |
+| `coverage` | `observed` items the figure could be computed for, out of `eligible` items, with `population` saying in words what was eligible. `null` on a figure about one item. Parsing every available record is not full coverage: the denominator is what *should* have evidence, not what happened to |
+| `limitations` | Why the figure may be incomplete or misleading. An empty list is a claim, so it is rare |
+
+A figure takes the **weakest** kind among its inputs: a merge lag computed
+from an observed merge and an estimated close is `estimated`, and its
+`sources` say `merged-row` and `handoff`. A number is not `observed` because
+it is numeric.
+
+Source vocabulary for Phase 0 — only what the nine tasks read:
+
+| Source | Is |
+|---|---|
+| `ledger` | A row of `.pact/events.jsonl` not covered by a more specific name |
+| `merged-row` | A `merged` row |
+| `mutex-note` | The note on a merge-mutex acquire; the fallback for older ledgers |
+| `context-row` | A `context` row |
+| `plan.json` | The plan snapshot, additions included |
+| `bead-closed` | A `status → closed` change in `.beads/interactions.jsonl` |
+| `handoff` | A handoff message |
+| `last-release` | The bead's last release row, standing in for a close |
+| `read-receipt` | `.pact/read/<agent>.json` |
+| `transcript` | A harness transcript |
+| `estimated-gap` | A boundary placed where the ledger went silent |
+
+`otel` and `git` are not in the list because nothing in Phase 0 reads them.
+
+Existing fields stay. A finding keeps `measured_secs` and `estimated_secs`
+and gains `kind` and `sources`; run-level and per-bead numbers are added as
+figures. recount's present word "measured" — both ends recorded — maps to
+`derived`.
+
+### Time vocabulary
+
+Nothing in a 0.18 ledger says when a bead was dispatched or when an agent
+left. Phase 0 names what it has and nothing more.
+
+| Term | Meaning | Kind in Phase 0 |
+|---|---|---|
+| Ready time | Every dependency the plan records has a landed `merged` row | derived |
+| Dispatch time | When the orchestrator started an agent on the bead | **not available** |
+| First observed activity | The first ledger row naming the bead | observed |
+| `ready_to_first_observed_activity` | The interval between the two above | derived, and **not a dispatch delay**: the agent may have started earlier and leased late |
+| Last observed activity | An agent's last ledger row | observed |
+| Departure | When the agent stopped | **not available**; last observed activity is an estimate of it and is labelled so |
+| Lease waiting | A refusal followed by the same agent acquiring the path | derived; a wait abandoned for other work is not attributable |
+| Merge-queue waiting | The same, on the merge mutex key | derived |
+| Unattributed time | Observed elapsed time minus attributable tool time | derived as a difference; **never** called thinking, reasoning or idle |
+
+recount 0.3.0 calls the first interval `dispatch-delay`. Task R5 renames the
+finding and its figure; the old name is not kept as an alias, because the
+alias would keep the claim.
+
+### Ledger retention
+
+pact bounds the ledger: an append that takes the file past `MAX_LINES` (5000)
+rewrites it keeping the last `KEEP_LINES` (4000) (`src/events.rs`). The trim
+writes no marker. A report must therefore not imply complete history, and
+must not claim a trim it cannot show. Three states:
+
+| State | Reported when |
+|---|---|
+| `truncation-confirmed` | There is direct evidence that earlier rows were removed. **Nothing in a 0.18 ledger provides it**, so Phase 0 never reports this state. An earlier committed revision of the file holding rows the current one lacks would qualify; that needs git and is Phase 1 |
+| `bounded-retention` | The rows carry `pact_version`, so the policy is known to apply. Whether it fired is not known |
+| `completeness-unknown` | Nothing establishes whether the history is whole — rows without a version, or a file from another source |
+
+A first row whose chain hash does not match genesis, a line count near the
+cap, a jump in `pact_version`, an ending with no opening: each is consistent
+with a trim and none proves one. None moves a ledger to
+`truncation-confirmed`, and no count of trims is ever printed. The line count
+and the policy's numbers are printed beside the state. The current global cap
+is kept; a per-run cap waits for run identity to exist.
+
 ### Run and attempt
 
 Defined now so that recount's fallbacks and pact's later stamps mean the same
-thing.
+thing. **Nothing here is stamped in Phase 0.**
 
 - **Run**: one execution of one plan by one fleet in one repository. Declared
   by whoever spawns the fleet. Proposed carrier (Phase 2): `PACT_RUN`, an
   opaque string matching `[A-Za-z0-9._-]{1,64}`, stamped as `run` on every
-  row. **Until then**: recount keeps splitting on a silence gap
-  (`friction::runs`) and says so.
+  row. **Until then** recount splits on a silence gap (`friction::runs`).
+  That split is **inferred**: its boundaries carry the source `estimated-gap`
+  and every run-level figure inherits `estimated`.
 - **Attempt**: one dispatch of one agent at one bead. Renewing a lease,
   resuming a session and re-acquiring after a wait are the same attempt. A
   different agent, or the same agent dispatched again after its holds ended
   without a landing, is a new one. Proposed carrier (Phase 2): `PACT_ATTEMPT`,
-  an integer from 1, stamped as `attempt`. **Until then**: recount may count
-  distinct agents per bead as a lower bound on attempts, labelled estimated.
+  an integer from 1, stamped as `attempt`. **Until then** distinct agents per
+  bead are a **lower bound** on attempts, never a count of them.
+
+Invariants the Phase 2 design must keep:
+
+1. One run contains several agents and several sessions.
+2. One agent may have several sessions in one run.
+3. One bead may have several attempts.
+4. An attempt keeps its number across a process restart or a resumed session:
+   the spawner declares it, the process does not count it.
+5. A subagent is correlatable with its parent — today through
+   `harness_session` and `harness_subagent`, which stay.
 
 ### Event identity
 
-- **Format**: 16 lowercase hex characters: FNV-1a 64 over the row's canonical
-  JSON with `id` and `chain_hash` cleared. The function already exists
-  (`events::chain_hash_of`); no dependency is added.
-- **When**: at append, after `stamp_context`, before the chain hash. The chain
-  hash covers the id.
-- **Stability**: the id is a stored field. A trim rewrites the file by copying
-  lines (`events::jsonl::append`), so ids survive it; line numbers do not.
-- **Identity is not integrity.** `chain_hash` depends on the previous line and
-  answers "was this file altered". `id` depends on the row alone and answers
-  "which row is this". A row keeps its id when its neighbours change; it does
-  not keep its chain hash.
-- **Uniqueness**: `at` carries nanoseconds and the row carries the agent, so
-  two rows with one id are the same statement by the same agent at the same
-  instant. Accidental collision at 5000 rows is of the order of 10⁻¹²; the
-  threat model is the one `chain_hash_of` already documents — accident, not an
-  adversary.
-- **Older rows**: no backfill. A row without `id` is referenced by line
-  number, and a reader says that the reference is positional.
-- **UUIDv7 and ULID were rejected**: both need a random source, which means a
-  dependency or a read of `/dev/urandom` on the lease hot path, and their one
-  advantage — time ordering — is already given by `at`.
+Decided in outline; **not implemented in Phase 0**. The canonical form, scope
+and test vectors are in D12 of
+[architecture-decisions.md](architecture-decisions.md) and must be settled
+before Phase 2 writes a line of it. In short: a 16-hex FNV-1a 64 of the row's
+serialized bytes with `id` and `chain_hash` cleared, stamped at append,
+stored, never recomputed on read and never backfilled. It identifies a row
+within one ledger's lineage; it is not globally unique, not cryptographic,
+and not the chain hash. Until it exists, and for every older row, the line
+number is the reference and a reader says it is positional.
 
 ## 3. What recount 0.3.0 does not read
 
@@ -120,8 +227,8 @@ Confirmed by reading `recount/src/pact_events.rs` (`Row`), `pact_plan.rs`,
 | `merge_commits` | same | Dropped | Shown in `explain`; kept for Phase 1 git evidence | R7 |
 | `reclaimed` row, `displaced` | `lease sweep --suspect` (`src/lease/release.rs`) | No arm names the kind, so the reclaimed hold is never closed | Close the displaced holder's hold at the row; report it as a recovery | R4 |
 | `expired`: `ttl_secs`, `collected_from` | `collect_expired` | Kind handled; the row's `at` is the sweep time | Compute the lapse instant from the last acquire or renew plus `ttl_secs`; keep `at` as "noticed at" | R4 |
-| `refused`: `holder`, `holder_remaining_secs` | `src/lease/lifecycle.rs` | `holder` read, with a prose fallback. Remaining time dropped | Read the remaining time; compare it with the observed wait | R4 |
-| `context` rows: `context_key`, `context_value` | `pact context set` | Dropped; the kind appears only in tests | A context timeline; exclude a declared pause from dispatch delay; show active context in the report header | R5 |
+| `refused`: `holder`, `holder_remaining_secs` | `src/lease/lifecycle.rs` | `holder` read, with a prose fallback. Remaining time dropped | Read the remaining time; compare it with the observed wait. Absent on older rows: `null`, not zero | R4 |
+| `context` rows: `context_key`, `context_value` | `pact context set` | Dropped; the kind appears only in tests | A context timeline; exclude a declared pause from `ready_to_first_observed_activity`; show active context in the report header | R5 |
 | Plan `additions` | `plan::add` | `Plan` has `at`, `edges`, `waves`, `gates` only | Treat an addition as planned work with its recorded edges | R5 |
 | Bead close | `bd close` → `.beads/interactions.jsonl` | Not read. Close is the first handoff, else the last release | Optional reader; three labelled sources | R6 |
 | `head`, `content_hash` | `stamp_context`; acquire and release | Dropped | Shown in `explain`. Analytical use is Phase 1 | R7 |
@@ -161,13 +268,40 @@ a few days.
   `merged`, `merge_commits`, `displaced`, `collected_from`,
   `holder_remaining_secs`, `context_key`, `context_value`, `head`,
   `content_hash`, `pact_version`.
+- **Generator policy.** The script names the pact version it needs (0.18.0)
+  and refuses another. It is run **once**; the committed files are the
+  fixture and are authoritative. Timestamps, hashes and session ids differ on
+  every run, so regeneration is documented but never expected to be
+  byte-identical, and no test regenerates.
+- **Ground truth.** `fixtures4/truth.json`, **written by hand** by whoever
+  ran the generator, from the script's steps and the raw rows — never from
+  recount's output. It states, per item: each merge's time, verdict, beads and
+  which row says so; each hold's opening and ending line and its length; which
+  holds were reclaimed, expired or refused and with what remaining time; each
+  bead's closure source; the plan addition and its edge; each context change;
+  and every value that is expected to be `null`. R9 asserts against it.
+- **Older ledger.** Authentic 0.17.0 ledgers exist on the development machine
+  (whole files in other repositories). One is added as `fixtures4/pact-0.17/`
+  **if its owner agrees and its agent names and paths may be committed**;
+  it is not fabricated and not edited beyond what is stated in its README. If
+  none can be committed, the gap is written down and the fallbacks are
+  exercised with hand-written rows labelled as synthetic.
+- **Refusals.** The fixture has a `refused` row with `holder_remaining_secs`
+  and one without it.
+- **Shared shape.** The figure type of the
+  [evidence contract](#evidence-contract) is defined here, once, so R2–R7 emit
+  it rather than each inventing one. The ledger's retention state
+  ([ledger retention](#ledger-retention)) is computed here.
 - **Compatibility.** Every new field is `#[serde(default)]`. The existing
   both-eras test (`the_real_ledger_carries_both_eras`) must still pass
   unchanged.
 - **Tests.** The fixture parses with zero failures; each new field is `Some`
-  on the row that should carry it and `None` on a 0.10-era row.
+  on the row that should carry it and `None` on a 0.10-era row. A 0.18 ledger
+  reports `bounded-retention`; a ledger without versions reports
+  `completeness-unknown`; nothing reports `truncation-confirmed`.
 - **Acceptance.** The fixture contains at least one row of each kind in
-  section 3, and the tests do not need pact installed.
+  section 3, `truth.json` covers every item above, and the tests do not need
+  pact installed.
 - **Depends on.** Nothing. **Parallel.** Must land first; it adds the fields
   R2–R7 read.
 
@@ -184,8 +318,9 @@ a few days.
 - **Compatibility.** With no `merged` row for a bead, today's note parsing is
   used and `merged_from` says so.
 - **Tests.** Fixture beads: one verified, one reverted, one unverified; a
-  0.17-era ledger where the note is the only source; a row and a note that
-  disagree, where the row wins.
+  0.17-era ledger where the note is the only source; and a merge whose mutex
+  note names a **different bead** from its `merged` row — the row decides the
+  attribution and the output's `sources` say `merged-row`.
 - **Acceptance.** On the fixture, every merge is dated from its row and the
   reverted branch is reported as not landed.
 - **Depends on.** R1. **Parallel.** With R4, R5, R7.
@@ -198,9 +333,13 @@ a few days.
 - **Expected.** Per run: counts by verdict, and total and per-merge
   `verify_secs`. Two findings, both CONFIRMED because the row states them:
   `unverified-landing` (verdict `unverified`) and `reverted-merge`. The wording
-  is fixed: "the verify command passed", never "the work is correct".
+  is fixed: "the merge verification command passed". No output and no
+  document says the work is correct, complete or accepted; R9 greps for it.
+  Verdicts are `observed`; `verify_secs` is `observed`; their sums are
+  `derived`.
 - **Compatibility.** A ledger with no `merged` rows reports verification as
-  unknown, not as zero.
+  `null` with coverage `0` of the merges found through notes — not as zero
+  verified.
 - **Tests.** Counts on the fixture; the unknown case on an old ledger.
 - **Acceptance.** `recount friction --json` on the fixture carries the verdict
   counts, and the text report says which merges were not verified.
@@ -215,7 +354,9 @@ a few days.
   is reported as a recovery, distinct from `stolen`. An expired hold ends at
   its last acquire or renew plus `ttl_secs` when both are known, and the
   sweep's `at` is kept as when it was noticed. A `lease-wait` finding states
-  how long the holder had left when the refusal was written.
+  how long the holder had left when the refusal was written, or `null` where
+  the row does not say. Released, reclaimed, expired and refused are four
+  distinct outcomes in the output.
 - **Compatibility.** Without `ttl_secs` or `displaced`, today's behaviour and
   an "estimated" label.
 - **Tests.** One fixture hold of each ending; a 0.10-era expiry with no TTL.
@@ -232,12 +373,17 @@ a few days.
 - **Expected.** `Plan` reads `additions` (`bead`, `from`, `depends_on`, `at`);
   an addition is planned work from its `at`, with its own edges. A context
   timeline — key, value, from, until — is built from `context` rows. Time
-  under `fleet-state paused` is excluded from dispatch delay. The report
-  header prints the context in force.
+  under `fleet-state paused` is excluded from the ready-to-activity interval.
+  The report header prints the context in force. The `dispatch-delay` finding
+  and its figure are renamed `ready-to-first-activity` and
+  `ready_to_first_observed_activity` ([time vocabulary](#time-vocabulary)),
+  `derived`, with the limitation that the first ledger row is not the
+  dispatch. No file list is read from anywhere.
 - **Compatibility.** A snapshot without `additions` and a ledger without
   context rows read exactly as today.
-- **Tests.** The fixture's added bead is planned; a dispatch delay spanning a
-  declared pause is shortened by it; a pre-additions snapshot still parses.
+- **Tests.** The fixture's added bead is planned; an interval spanning a
+  declared pause is shortened by it; a pre-additions snapshot still parses;
+  the string `dispatch-delay` no longer appears in the output.
 - **Acceptance.** On the fixture, zero beads are reported unplanned that the
   snapshot records.
 - **Depends on.** R1. **Parallel.** Yes.
@@ -253,13 +399,28 @@ a few days.
   `beads::closed_at` applies. `closed_from` takes three values, in this order
   of preference: `bead-closed` (measured), `handoff` (estimated), and
   `last-release` (estimated). The handoff time is kept in its own field,
-  `handed_off`, whatever `closed` comes from.
-- **Compatibility.** The file is absent in most repositories and may be empty
-  where bd's audit trail is off. Absent or unreadable means "no tracker data",
-  never an error, and the two estimates apply as today.
+  `handed_off`, whatever `closed` comes from. A fourth value, `null`, means
+  no closure evidence of any kind.
+- **Coverage, prominently.** The export is optional and **off by default**:
+  bd writes it only when its audit trail is enabled. Low coverage is the
+  normal case, not an error. The report's summary — not a footnote — carries
+  a closure-coverage figure: beads with a `bead-closed` source, out of beads
+  in the plan snapshot, with the count per source beside it.
+- **The note.** When the file is absent or has no status rows, the report
+  says so and says what would change it: bd records closes only when
+  `BD_AUDIT_ENABLED=1` is set in the environment bd runs in (or `bd config set
+  audit.enabled true`), **before the work**. Enabling it afterwards recovers
+  nothing: past closes were not recorded.
+- **No promotion.** An estimate never becomes a close. Every figure that
+  uses a close — lead time, merge lag — carries the closure source in
+  `sources` and is `estimated` unless that source is `bead-closed`.
+- **Compatibility.** Absent or unreadable means "no tracker data", never an
+  error, and the two estimates apply as today.
 - **Tests.** A bead closed in the tracker before its handoff; one handed off
-  and never closed; one with neither; a missing file; a malformed line.
-- **Acceptance.** No finding or field calls a handoff a close.
+  and never closed; one with neither; a missing file; a malformed line; a
+  merge-lag figure whose kind changes with the closure source.
+- **Acceptance.** No finding or field calls a handoff a close, and the
+  closure-coverage figure is in the summary with its population stated.
 - **Depends on.** R1. **Parallel.** With R4, R5, R7; after R2 and R3 if one
   agent holds `friction/plan.rs`.
 
@@ -272,23 +433,55 @@ a few days.
   beads, commits and verify time; for `context`, key and value; for
   `reclaimed`, the displaced holder; for `refused`, the holder and its
   remaining time; for any row, `head` and `pact_version` when present.
+It prints what the row states and infers nothing the
+  row does not contain. `--event-line` and line numbers keep their present
+  meaning; annotations and diagnostics that cite lines are unaffected.
 - **Tests.** One snapshot test per kind against the fixture.
 - **Acceptance.** `recount explain` on the fixture's `merged` row prints its
   verdict without the reader parsing `detail`.
 - **Depends on.** R1. **Parallel.** Yes.
 
-### R8 — Usage characterization (S, documentation and fixture)
+### R8 — Usage characterization (S–M, documentation and fixture)
 
 - **Files.** `recount/docs/format-notes.md` (a new section),
   `recount/tests/fixtures4/usage.jsonl`.
 - **Existing.** `format-notes.md` mentions `usage` once, to say synthetic lines
   carry zeros. No code reads it.
+- **Corpus.** Small and well characterized beats large: several real
+  transcripts, at least two harness versions where they exist, top-level and
+  subagent sessions, each recorded with its harness version and date.
+- **Questions to answer with counts**, the first seven of
+  [6. Usage schema](#6-usage-schema):
+  1. Are repeated usage values on one `message.id` cumulative snapshots or
+     increments?
+  2. Which record is authoritative when several share an id?
+  3. What happens when they conflict — how often, and in which direction?
+  4. How are records without a `message.id` to be treated?
+  5. Are a subagent's tokens included in its parent's totals?
+  6. What does `turn_duration` measure?
+  7. Is usage scoped to a model request, a turn, a session, or something else?
+- **Rules for the answer.** Do not sum repeated records blindly; do not pick
+  the first or the last blindly; describe ordering and update semantics from
+  the data. Keep parent and subagent totals separate until their relation is
+  shown.
+- **OpenTelemetry cross-check, optional.** If Claude Code's own
+  OpenTelemetry export can be captured for one session with a console or file
+  exporter and no collector, capture it alongside that session's transcript
+  and compare. It is **a second witness, not the truth**: the two differ in
+  granularity (per request, per content block, per session), in aggregation,
+  in how subagents are counted, and in the identifiers that would join them.
+  Record each difference found. Where totals disagree, write the discrepancy
+  down and look for the difference in scope; do not pick the larger or the
+  smaller. Record the harness and telemetry versions. If capture needs
+  standing infrastructure, skip it and say so. recount gains no OpenTelemetry
+  reader and no dependency.
 - **Expected.** The section in [6. Usage schema](#6-usage-schema), checked
-  against the wider corpus the way the rest of `format-notes.md` is — counts,
-  harness versions, dates — and a small sanitized fixture: a message split
-  over several lines, a synthetic line, a line without `iterations`.
-- **Acceptance.** Each open point in section 6 is either answered with a
-  count or still listed as open. No reader code is written; that is Phase 1.
+  the way the rest of `format-notes.md` is, and a small sanitized fixture: a
+  message split over several lines, a synthetic line, a line without
+  `iterations`, a subagent file.
+- **Acceptance.** Each question is answered with a count or still listed as
+  open with what was tried. **No reader code is written.** Phase 1 token
+  accounting does not start until questions 1–5 are answered.
 - **Depends on.** Nothing. **Parallel.** Yes, fully independent.
 
 ### R9 — Acceptance test and documentation (S)
@@ -296,8 +489,23 @@ a few days.
 - **Files.** `recount/tests/pact_018.rs`; `recount/docs/friction.md`,
   `recount/docs/limitations.md`, `recount/CHANGELOG.md` by the usual release
   path.
-- **Expected.** One end-to-end test over the fixture asserting section 8, and
-  the same run over an older fixture asserting nothing regressed.
+- **Expected.** One end-to-end test over the fixture that reads
+  `truth.json` and compares `friction --json` against it, item by item. The
+  test must not use recount's own parser to build its expectations. It also
+  asserts:
+  - **the contract**: every figure has `value`, `unit`, `kind`, `sources`,
+    `coverage`, `limitations`; `kind` and `sources` are from the two
+    vocabularies; no coverage lacks a `population`; a multi-source figure
+    names every source;
+  - **null, not zero**: each value `truth.json` lists as unknown is `null`;
+  - **closure**: the coverage figure and per-bead sources match the manifest,
+    and no estimate is reported as `bead-closed`;
+  - **retention**: the state is `bounded-retention`, never
+    `truncation-confirmed`;
+  - **wording**: the output contains no `dispatch-delay`, and neither the
+    output nor recount's docs say a passing verification makes work correct;
+  - **older ledgers**: the earlier fixtures produce the same findings as
+    before, with figures added.
   `friction.md`'s "What pact would need to record" is updated: what pact now
   records and recount now reads comes off the list.
 - **Depends on.** R2–R7.
@@ -361,7 +569,8 @@ excluded. Never zero for unknown.
 2. Are a subagent's tokens also counted in its parent's transcript?
 3. What does more than one `iterations` entry mean?
 4. Does `turn_duration.durationMs` span the whole turn including tool time?
-5. What does `thinkingDurationMs` measure? The study's rule stands: no figure
+5. What does `thinkingDurationMs` measure? Until characterized it is not
+   read at all. The study's rule stands: no figure
    is labelled reasoning time (`recount/docs/friction.md`).
 6. How stable are these across harness versions?
 
@@ -399,9 +608,13 @@ On the 0.18 fixture, `recount friction --json` reconstructs:
 | Plan additions | The added bead is planned, with its recorded edge |
 | Context changes | The context timeline is in the output; the declared pause is excluded from dispatch delay |
 | Messages and reads | Read latency where a receipt exists; **unknown** where the file is absent |
-| Bead closure | `bead-closed` where the tracker export says so; estimates labelled |
+| Bead closure | `bead-closed` where the tracker export says so; estimates labelled; closure coverage in the summary |
+| Ready-to-activity | Named `ready_to_first_observed_activity`, `derived`, never called a dispatch delay |
+| Provenance | Every figure satisfies the evidence contract |
+| Retention | State and policy printed; no trim claimed |
 
-And: every existing recount test passes unchanged; the older fixtures produce
+Each row is checked against `fixtures4/truth.json`, not against recount's own
+reading. And: every existing recount test passes unchanged; the older fixtures produce
 the same findings as before; no new dependency; no pact source file changed.
 
 ## 9. Dependencies and parallelization
@@ -422,7 +635,8 @@ flowchart LR
     R8["R8 usage characterization"]
 ```
 
-- R1 first, alone. R8 any time, alone.
+- R1 first, alone: it carries the fixture, `truth.json` and the figure type.
+  R8 any time, alone.
 - R4, R5 and R7 touch different files and can run in parallel after R1.
 - R2, R3 and R6 all edit `recount/src/friction/plan.rs`: one agent, or in that
   order. R5 touches it lightly; sequence it after R6 if it conflicts.
@@ -437,5 +651,10 @@ flowchart LR
 - Reading git history (Phase 1).
 - An execution graph, run comparison, or new friction detectors beyond the two
   that fall out of `verdict` (Phase 1).
+- An OpenTelemetry reader, collector or pipeline. R8 may capture one session
+  by hand.
+- A general telemetry schema. The evidence contract covers recount's JSON and
+  nothing else.
+- Any measurement of dispatch delay, departure, or model thinking time.
 - `pact plan next` or any policy (Phase 3).
 - A database, a daemon, a new dependency.

@@ -1,40 +1,45 @@
 ---
 title: Architecture decisions — adaptive agent fleet engineering
-description: Nineteen architecture decisions for evolving pact and recount, each as a short record — context, decision, rationale, cost, and what would reverse it.
+description: Nineteen architecture decisions for evolving pact and recount, each with a status — accepted, recommended or deferred — its rationale, cost, and what would reverse it, plus the alternatives rejected.
 audience: contributors
 ---
 
 # Architecture decisions
 
 The decisions behind [the study](../adaptive-agent-fleet-engineering.md),
-section 16. None is accepted until a maintainer says so. Two statuses are used:
-**Proposed** — a direction the study recommends; **Recommended** — one of the
-questions the 2026-12-11 revision was asked to resolve, with options weighed
-and one chosen. **Revised** marks a record the revision changed.
+section 16. Four statuses:
+
+- **Accepted** — the maintainer's hardening brief of 2026-12-11 states the
+  decision as one to keep. Nothing is marked accepted on any other ground.
+- **Recommended** — the study's recommendation, not yet confirmed.
+- **Deferred** — recommended in substance, with nothing to build until the
+  phase named.
+- **Rejected** — an alternative that was weighed and dropped; listed at the
+  end.
 The format is the same for all — what forces the decision, what is decided,
 why, what it costs, and what evidence would reverse it.
 
 | # | Decision | Status |
 |---|---|---|
-| D1 | pact stays a coordination runtime | Proposed |
-| D2 | recount stays offline, local-first and store-less | Proposed |
-| D3 | JSONL files remain the source of truth | Proposed |
-| D4 | The execution graph is derived, never persisted | Proposed |
-| D5 | Policies are advisory and deterministic before anything adaptive | Proposed |
-| D6 | Semantic analysis is optional and outside both binaries | Proposed |
-| D7 | Other agents are supported by declaration and a neutral ledger format | Proposed |
-| D8 | Schemas evolve additively, with absence as a value | Proposed |
-| D9 | Instrumentation is a by-product, gated by the benchmark budget | Proposed |
-| D10 | Metrics are never shown to agents and never rank them | Proposed |
-| D11 | The task lifecycle stays in the tracker; pact records dispatch | Revised |
-| D12 | Events get a durable, content-derived id (decision D) | Recommended |
-| D13 | Recorded causes go in the ledger; inferred causes never do | Proposed |
-| D14 | A recommendation becomes a default only at validation level 4 | Proposed |
-| D15 | No `closed` event; the tracker's export is the close (decision A) | Recommended |
-| D16 | `pact plan next` is a read-only ranking (decision B) | Recommended |
-| D17 | No `pact verify`; the `merged` row is the verification record (decision C) | Recommended |
-| D18 | Git history is optional evidence for recount (decision E) | Recommended |
-| D19 | The plan snapshot keeps no file lists | Recommended |
+| D1 | pact stays a coordination runtime | Accepted |
+| D2 | recount stays offline, local-first and store-less | Accepted |
+| D3 | JSONL files remain the source of truth | Accepted |
+| D4 | The execution graph is derived, never persisted | Accepted |
+| D5 | Policies are advisory and deterministic before anything adaptive | Accepted |
+| D6 | Semantic analysis is optional and outside both binaries | Accepted |
+| D7 | Other agents are supported by declaration and a neutral ledger format | Deferred — until a second runtime exists |
+| D8 | Schemas evolve additively, with absence as a value | Recommended |
+| D9 | Instrumentation is a by-product, gated by the benchmark budget | Recommended |
+| D10 | Metrics are never shown to agents and never rank them | Accepted |
+| D11 | The task lifecycle stays in the tracker; pact records dispatch | Accepted |
+| D12 | Events get a durable, content-derived id (decision D) | Recommended — canonical form to settle before Phase 2 |
+| D13 | Recorded causes go in the ledger; inferred causes never do | Recommended |
+| D14 | A recommendation becomes a default only at validation level 4 | Accepted |
+| D15 | No `closed` event; the tracker's export is the close (decision A) | Accepted |
+| D16 | `pact plan next` is a read-only ranking (decision B) | Deferred — Phase 3 |
+| D17 | No `pact verify`; the `merged` row is the verification record (decision C) | Accepted |
+| D18 | Git history is optional evidence for recount (decision E) | Deferred — Phase 1 |
+| D19 | The plan snapshot keeps no file lists | Accepted |
 
 ## D1 — pact stays a coordination runtime
 
@@ -268,10 +273,71 @@ and the row's JSON.
 `id` and `chain_hash` cleared. Stamped at append after `stamp_context`, stored
 in the row, covered by the chain hash, never recomputed or backfilled.
 
-**Identity is not integrity.** The chain hash depends on the neighbouring
-line and answers whether the file was altered. The id depends on the row alone
-and answers which row this is. They are computed by the same function for
-different purposes and neither replaces the other.
+**Four concerns, kept apart.**
+
+| Concern | Question | Answered by |
+|---|---|---|
+| Event identity | Which recorded row is this? | `id` |
+| Chain integrity | Was the sequence altered or broken? | `chain_hash` |
+| Content fingerprint | Do two rows have the same bytes? | A consequence of how `id` is computed, not its purpose |
+| Semantic deduplication | Are two rows the same real-world occurrence? | **Nothing.** Not claimed, not attempted |
+
+**Scope.** An id identifies a row within one ledger's lineage: one
+repository's `.pact/events.jsonl`, its clones, and the union merges between
+them. It is not globally unique. A union merge that brings the same row in
+from two branches yields two lines with one id, which is correct: it is one
+row. Two rows with identical bytes — same agent, same nanosecond, same
+content — share an id and are treated as one row; that is a limit, stated,
+not a claim that they were one event. FNV-1a 64 is not cryptographic and
+offers no protection against a deliberate collision.
+
+**Canonical form — to be fixed before Phase 2 implements anything.**
+
+| Point | Rule |
+|---|---|
+| Bytes hashed | The row exactly as pact serializes it for the file, with `id` and `chain_hash` absent: compact JSON, UTF-8, struct field order, no trailing newline. The same bytes `events::jsonl::expected_hash` already produces for the chain |
+| Exclusions | `id` and `chain_hash`. Nothing else |
+| Optional fields | Absent when unset, as `skip_serializing_if` writes them today. An absent field and an explicit `null` are different bytes and must not be normalized |
+| Map ordering | `Event` has no map-typed field. If one is added it must serialize in sorted key order or stay out of the hash |
+| Hash | Plain FNV-1a 64: offset basis `0xcbf29ce484222325`, prime `0x100000001b3`, over the bytes, 16 lowercase hex. Not `chain_hash_of`, which mixes a separator between its two parts |
+| When | Once, at append, after `stamp_context`, before the chain hash |
+| Afterwards | Read from the row. **Never recomputed on read, on trim, or by a migration** |
+
+**Schema evolution.** Adding an optional field leaves old rows' bytes
+unchanged, so their ids still recompute. Reordering fields, changing how one
+serializes, or reading a row written by a newer pact with a field this binary
+does not know, changes what a re-serialization produces. The stored id is
+unaffected in every case — it is never regenerated — but a *recomputation
+check* would be wrong. So `pact audit` may verify an id only when re-serializing
+the parsed row reproduces the raw line byte for byte (minus the two excluded
+fields); otherwise the row is reported as not checkable, never as a mismatch.
+If the canonical form itself ever changes, new ids carry a version prefix and
+old ids are left as written.
+
+**Golden vectors.** For the hash function, checked when this record was
+written:
+
+| Input bytes | Id |
+|---|---|
+| empty | `cbf29ce484222325` |
+| `a` | `af63dc4c8601ec8c` |
+| `foobar` | `85944171f73967e8` |
+| `{"at":"2026-12-11T00:00:00+00:00","agent":"a","kind":"acquired"}` | `d8004ac36e8ffc9e` |
+
+Row-level vectors — a full `acquired` row, a `merged` row with its nested
+list and a float, a row with a non-ASCII note, a row with every optional
+field absent — are produced by the Phase 2 implementation from real
+serialized rows and committed as a fixture. They cannot be written before the
+struct's serialized form is pinned by a test.
+
+**Annotations.** When ids exist, an annotation writes `covers_ids` beside
+`covers_lines`; readers prefer ids when present. Existing annotations keep
+their line numbers. No id is backfilled.
+
+**Identity model this fits into.** Event: `id`. Agent: `PACT_AGENT`. Session:
+`harness_session` and `harness_subagent`. Task: the bead. Run: `run`.
+Attempt: `attempt`. Handoff: the message record. Integration: the `merged`
+row. No generic correlation id and no `parent_event_id`.
 
 **Consequences for pact.** One hash and 23 bytes per row; no new dependency;
 a benchmark gate. `pact audit` can recompute an id as a cheap per-row
@@ -400,6 +466,9 @@ Each candidate, as `--json` prints it:
 | `reasons` | The rules that placed it, as strings: `critical-path: 4 dependents downstream`, `ready 31m` |
 | `missing` | What could not be evaluated: `no manifest: file overlap unknown`, `no dispatched rows: in-flight count estimated from leases` |
 
+The top level of the JSON carries `"advisory": true`, so a consumer cannot
+mistake the ranking for an instruction.
+
 There is no estimated coordination cost and no confidence score in the first
 version: no validated evidence exists to compute either, and a number without
 one would be read as one.
@@ -527,3 +596,20 @@ the orchestrator passes the manifest, and says so when it does not.
 
 **Reversal.** An analysis that needs intended-versus-actual footprint and
 cannot get the manifest. None is planned.
+
+## Rejected alternatives
+
+| Alternative | Rejected in | Why |
+|---|---|---|
+| A `closed` event written by `pact handoff` | D15 | A handoff is not a close |
+| A `verified` event and a `pact verify` command | D17 | Repeats `pact merge --verify` |
+| UUIDv7 or ULID event ids | D12 | A random source on the lease hot path for ordering `at` already gives |
+| File lists in the plan snapshot; a `declared` field on `acquired` | D19 | Intent recorded as evidence |
+| A persistent execution graph or database | D3, D4 | A second copy of facts owned elsewhere |
+| A model call inside either binary | D6 | Not reproducible; a mandatory dependency |
+| A per-agent score or ranking | D10 | Activity is not progress; the join is weak |
+| A voluntary heartbeat or progress report | D9 | One renewal in 153 events |
+| A scheduler that spawns, stops or reassigns | D5 | pact has no process between invocations |
+| A generic correlation id, `parent_event_id`, `schema_version` | D8, D12 | Typed keys and `pact_version` already answer the questions |
+| A per-run ledger cap now | — | Needs run identity first; the current cap stays and is reported |
+| An experiment harness inside pact or recount | D14 | The tool under evaluation must not run its own evaluation |

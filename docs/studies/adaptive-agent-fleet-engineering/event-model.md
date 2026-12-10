@@ -62,9 +62,12 @@ Not added, with the reason in the study: `schema_version`, `fleet_id`,
 
 ### `id`
 
-- **Content-derived**: the same FNV-1a 64 `events::chain_hash_of` uses, over
-  the row alone. Deterministic, no dependency, no random source on the lease
-  hot path.
+- **Content-derived**: plain FNV-1a 64 over the row's serialized bytes with
+  `id` and `chain_hash` absent. Deterministic, no dependency, no random source
+  on the lease hot path. The exact canonical form, its behaviour under schema
+  change and the test vectors are in D12 of
+  [architecture-decisions.md](architecture-decisions.md).
+- **Scope**: one ledger's lineage. Not globally unique, not cryptographic.
 - **Stamped once, stored, never recomputed.** Computed after `stamp_context`
   and before the chain hash, which therefore covers it. A trim copies lines,
   so the id survives it; a line number does not.
@@ -72,8 +75,9 @@ Not added, with the reason in the study: `schema_version`, `fleet_id`,
   changes if the neighbourhood does. `id` names the row wherever it sits —
   after a trim, in another clone, in a ledger merged by union.
 - **Uniqueness** rests on `at` (nanoseconds) and `agent` being in the hashed
-  bytes: two rows with one id are one statement. Collision by accident at
-  5000 rows is of the order of 10⁻¹².
+  bytes. Two rows with identical bytes share an id and are treated as one
+  row; whether they were one real-world event is not something an id can say.
+  Collision by accident at 5000 rows is of the order of 10⁻¹².
 - **Older rows get none.** They are referenced by line number, and a reader
   says the reference is positional.
 - UUIDv7 and ULID were considered and rejected: both need randomness, and the
@@ -124,7 +128,7 @@ them back.
 | Optional | `attempt` (default: one more than the last `dispatched` for the bead), `model`, `detail` |
 | Semantics | "I am about to start this agent on this bead." Records a decision; makes none. Needs a plan snapshot, like `plan add` |
 | Already represented? | No. Inferred today from the bead's first lease row |
-| recount | Dispatch delay becomes `dispatched.at − ready`, measured. Spawn latency is `first row by the agent − dispatched.at`. Attempts per bead become countable |
+| recount | Dispatch delay becomes computable for the first time: `dispatched.at − ready`, derived from two observed rows. Until this row exists recount reports only `ready_to_first_observed_activity`. Spawn latency is `first row by the agent − dispatched.at`. Attempts per bead become countable |
 
 ### `waited`
 
@@ -212,7 +216,7 @@ No new kind. `context` rows with reserved key prefixes:
 | `policy.dispatch-max` | duration | `plan next`, `doctor` |
 | `policy.merge-lag-max` | duration | `plan ready` |
 | `policy.retry-max` | integer | `plan next` |
-| `fleet-state` | `running`, `paused` | exists in the starter vocabulary; recount should stop counting a declared pause as dispatch delay |
+| `fleet-state` | `running`, `paused` | exists in the starter vocabulary; recount should exclude a declared pause from the ready-to-activity interval |
 
 `concurrency-cap` already exists in `docs/fleet-patterns.md` as a descriptive
 key. `policy.concurrency-cap` is the same number, promoted to something a
