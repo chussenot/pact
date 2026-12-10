@@ -173,7 +173,19 @@ fn covers(watch: &ActiveWatch, released: &str) -> bool {
     if watch.path == released {
         return true;
     }
-    watch.prefix && released.starts_with(&format!("{}/", watch.path.trim_end_matches('/')))
+    watch.prefix && under(&watch.path, released)
+}
+
+/// Is `path` strictly beneath directory `dir`? The boundary is a `/`, so `src/render`
+/// does not contain `src/renderer.rs`. Shared with `commit-correlation`, which credits
+/// a hold on a directory with commits under it.
+pub fn under(dir: &str, path: &str) -> bool {
+    path.starts_with(&format!("{}/", dir.trim_end_matches('/')))
+}
+
+/// Does a hold on `held` cover `path`: the same path, or anything beneath it?
+pub fn held_covers(held: &str, path: &str) -> bool {
+    held == path || under(held, path)
 }
 
 /// Was `agent` subscribed to `path` **as of `at`**, replaying the registry to that

@@ -6,7 +6,7 @@
 //! directly is a deliberate, narrow widening rather than a break of audit's
 //! Beads-store invariant.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use chrono::{DateTime, SubsecRound, Utc};
 use serde::Serialize;
@@ -221,14 +221,15 @@ fn correlate_commits(
         let has_commit = match &ranged {
             Some(paths) => {
                 report.correlated_by_head += 1;
-                paths.contains(&h.path)
+                paths.iter().any(|p| crate::watch::held_covers(&h.path, p))
             }
             None => {
                 report.correlated_by_time += 1;
-                by_path.get(h.path.as_str()).is_some_and(|v| {
-                    v.iter()
-                        .any(|c| c.at >= at_git_resolution(open) && c.at <= close)
-                })
+                by_path
+                    .iter()
+                    .filter(|(p, _)| crate::watch::held_covers(&h.path, p))
+                    .flat_map(|(_, v)| v.iter())
+                    .any(|c| c.at >= at_git_resolution(open) && c.at <= close)
             }
         };
         if !has_commit {
@@ -265,18 +266,16 @@ fn correlate_commits(
                     continue;
                 }
                 let commits_in_overlap: Vec<CommitTouch> = by_path
-                    .get(path)
-                    .map(|v| {
-                        v.iter()
-                            .filter(|c| c.at >= overlap_start && c.at <= overlap_end)
-                            .map(|c| CommitTouch {
-                                hash: c.hash.clone(),
-                                author: c.author.clone(),
-                                at: c.at.to_rfc3339(),
-                            })
-                            .collect()
+                    .iter()
+                    .filter(|(p, _)| crate::watch::held_covers(path, p))
+                    .flat_map(|(_, v)| v.iter())
+                    .filter(|c| c.at >= overlap_start && c.at <= overlap_end)
+                    .map(|c| CommitTouch {
+                        hash: c.hash.clone(),
+                        author: c.author.clone(),
+                        at: c.at.to_rfc3339(),
                     })
-                    .unwrap_or_default();
+                    .collect();
                 // Two or more, not one: a single commit in the overlap only
                 // proves one hold's tenant wrote once, which the lease system
                 // already allows for its own holder. Two is the shape that
@@ -302,14 +301,11 @@ fn correlate_commits(
     // Scoped to paths leased at some point in this window — see
     // `UncoveredCommit`'s doc comment for why the rest of the tree is out of
     // scope.
-    let leased_paths: BTreeSet<&str> = holds.iter().map(|h| h.path.as_str()).collect();
-    for path in &leased_paths {
-        let Some(touches) = by_path.get(path) else {
-            continue;
-        };
+    // A hold on a directory covers every file under it, so scope is by prefix.
+    for (path, touches) in &by_path {
         let windows: Vec<HoldWindow> = holds
             .iter()
-            .filter(|h| h.path == *path)
+            .filter(|h| crate::watch::held_covers(&h.path, path))
             .filter_map(|h| {
                 parse_at(&h.opened_at).map(|o| HoldWindow {
                     agent: h.agent.clone(),
@@ -318,6 +314,10 @@ fn correlate_commits(
                 })
             })
             .collect();
+        // Never leased, directly or through a directory: out of scope.
+        if windows.is_empty() {
+            continue;
+        }
         for c in touches {
             // Every hold spanning this commit, with WHO held it — the second half
             // is what `covered` used to throw away.
@@ -589,6 +589,63 @@ mod tests {
         );
         // Louder than uncovered, and the render must say why.
         assert!(text.contains("corrupts theirs"), "{text}");
+    }
+
+    /// pact-3ld: a hold on a directory (`pact lease acquire .beads/`) covers the files under it.
+    #[test]
+    fn a_directory_hold_is_credited_with_commits_under_it() {
+        let tmp = with_git_log(&[
+            &ev("2026-08-01T10:00:00Z", "agent-a", "acquired", "dir/"),
+            &ev("2026-08-01T10:10:00Z", "agent-a", "released", "dir/"),
+        ]);
+        git_commit_as(
+            tmp.path(),
+            "dir/f.rs",
+            "2026-08-01T10:05:00+00:00",
+            "agent-a",
+        );
+        let r = run_check(tmp.path(), Check::CommitCorrelation, None, false).unwrap();
+        assert_eq!(
+            r.holds_with_no_commit.len(),
+            0,
+            "{:?}",
+            r.holds_with_no_commit
+        );
+        assert_eq!(r.findings(), 0, "{r:?}");
+    }
+
+    #[test]
+    fn a_peers_commit_under_a_directory_hold_is_cross_held() {
+        let tmp = with_git_log(&[
+            &ev("2026-08-01T10:00:00Z", "agent-a", "acquired", "dir"),
+            &ev("2026-08-01T10:10:00Z", "agent-a", "released", "dir"),
+        ]);
+        git_commit_as(tmp.path(), "dir/f.rs", "2026-08-01T10:05:00+00:00", "rogue");
+        let r = run_check(tmp.path(), Check::CommitCorrelation, None, false).unwrap();
+        assert_eq!(r.cross_held_commits.len(), 1, "{:?}", r.cross_held_commits);
+        assert_eq!(r.cross_held_commits[0].holder, "agent-a");
+    }
+
+    /// The `src/render` vs `src/renderer.rs` trap: a sibling sharing a name prefix is not under it.
+    #[test]
+    fn a_directory_hold_does_not_cover_a_sibling_sharing_its_name_prefix() {
+        let tmp = with_git_log(&[
+            &ev("2026-08-01T10:00:00Z", "agent-a", "acquired", "src/render"),
+            &ev("2026-08-01T10:10:00Z", "agent-a", "released", "src/render"),
+        ]);
+        git_commit_as(
+            tmp.path(),
+            "src/renderer.rs",
+            "2026-08-01T10:05:00+00:00",
+            "rogue",
+        );
+        let r = run_check(tmp.path(), Check::CommitCorrelation, None, false).unwrap();
+        assert_eq!(r.cross_held_commits.len(), 0, "{:?}", r.cross_held_commits);
+        assert_eq!(
+            r.holds_with_no_commit.len(),
+            1,
+            "the hold saw no commit under it"
+        );
     }
 
     /// The holder's OWN commit inside its own hold is the compliant case and must
