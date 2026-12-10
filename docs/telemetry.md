@@ -107,7 +107,7 @@ arguments out of telemetry by default rather than after somebody notices. A
 
 | Span | Attributes |
 |---|---|
-| root (`lease acquire`, `msg send`, `doctor`, …) | `pact.subcommand`, `pact.json`, `pact.agent` (resolved, so `--agent` counts too), `pact.repo`, `pact.exit_code` |
+| root (`lease acquire`, `msg send`, `doctor`, …) | `pact.subcommand`, `pact.json`, `pact.agent` (resolved, so `--agent` counts too), `pact.repo`, `pact.exit_code`, and `pact.run` / `pact.attempt` when the spawner set a valid `PACT_RUN` / `PACT_ATTEMPT` (the same validation as the ledger; an invalid value is absent) |
 | `usage-error` / `help` | `pact.exit_code` **only** — see below |
 | `pact.lease.acquire` | `pact.path`, `pact.lease.ttl_secs`, `pact.lease.stolen` |
 | `pact.lease.release` | `pact.path` |
@@ -153,7 +153,7 @@ Bounded value sets, in full:
 - `pact.msg.addressing` — `to`, `to-owner-of`, `mixed`
 - `pact.msg.age_bucket` — `lt_1m`, `1m_5m`, `5m_15m`, `15m_1h`, `gt_1h`
 - `pact.outcome` (Beads) — `ok`, `exit`, `signal`, `spawn`
-- `pact.doctor.check` — the 11 check names listed in [docs/tui.md](tui.md#doctor)
+- `pact.doctor.check` — the check names listed in [docs/tui.md](tui.md#doctor)
 - `pact.doctor.check.status` — the *value* carries the state: `0` fail, `1`
   warn, `2` pass. Bigger is healthier, so `min()` across checks is "the worst
   thing wrong with this repo"
@@ -235,7 +235,7 @@ OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
 ```
 
-pact inherits that. Reading it naively, pact would POST HTTP/JSON at a gRPC
+A shell you open yourself inherits that, if you export it there too. Reading it naively, pact would POST HTTP/JSON at a gRPC
 port on every single command. Instead it sees a protocol it cannot speak and
 **stays silent** — correct, but silent in a way that looks identical to a
 broken build if you don't know to expect it.
@@ -269,6 +269,18 @@ things and the gap between the last two used to be completely silent:
 It warns (`!`) and never fails, so it cannot move `pact doctor`'s exit code.
 Choosing to speak one protocol is defensible; being quiet about the choice was
 the defect.
+
+**Inside Claude Code the inheritance does not happen, and neither does export.**
+Measured with Claude Code 2.1.341: no `OTEL_*` variable reaches the shells its
+Bash tool starts, headless `claude -p` workers included — neither the values in
+`settings.json`'s `env` nor one set in the spawner's own environment, while a
+non-`OTEL_` variable set beside it arrived. So pact run by an agent sees no
+`OTEL_*` and reports `built in, off`, whatever Claude Code exports, and exporting
+them before spawning the fleet does not help. What works is configuration pact
+reads after the shell starts: a mise `[env]` block (the repository's `mise.toml`
+or the global config), applied when pact runs through its mise shim. Measured
+the same way, a worker whose `PATH` had the shims first reported
+`otel export: traces + metrics → http://localhost:4318`.
 
 ## When the collector is absent, dead, or hanging
 

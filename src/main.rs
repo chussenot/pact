@@ -77,6 +77,14 @@ fn main() {
     // business walking the filesystem for a repo root.
     telemetry.set("pact.subcommand", subcommand);
     telemetry.set("pact.json", cli.json);
+    // The spawner's run and attempt, already validated for the ledger: span-only,
+    // so a SigNoz query can slice one run without a per-run metric series.
+    if let Some(run) = harness::run() {
+        telemetry.set("pact.run", run);
+    }
+    if let Some(n) = harness::attempt() {
+        telemetry.set("pact.attempt", u64::from(n));
+    }
     // Captured before `run(cli)` moves `cli` by value: the error arm below
     // needs to know whether `--json` was requested, to decide whether a
     // structured error (pact-m7j.6.5) prints as JSON or as the usual text.
