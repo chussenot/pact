@@ -205,6 +205,21 @@ deliberately: a fleet reading `medium` on an inherited finding and `medium` on a
 joined transcript should be reading one scale rather than two it has to convert
 between.
 
+### Structured fields: an experiment, not a requirement
+
+Four optional flags split a handoff into parts: `--state` (what is done and where
+it lives), `--evidence` (what was run and what it showed), `--remaining` (what is
+not done) and `--accept` (how the next agent can check the work). Each takes text
+or `@file`, like `--findings`. They are appended to the body as labelled
+sections, so `pact msg thread` reads the same, and stored as `handoff_state`,
+`handoff_evidence`, `handoff_remaining` and `handoff_acceptance` on the message
+row, so a program reading `.pact/messages.jsonl` need not parse the prose.
+
+`--findings` alone stays a complete handoff, and the protocol block `pact init`
+writes does not mention these flags. Whether they reduce rediscovery by the
+inheritor is the fleet study's Experiment D; a fleet uses them because its spawn
+prompt asks for them, and the experiment compares that against free text.
+
 ### It is inheritance, not ceremony
 
 It never blocks, never gates a close, and nothing waits on it. **A bead with

@@ -8369,3 +8369,96 @@ fn chain_integrity_recomputes_ids_and_spares_rows_from_a_newer_pact() {
     assert_eq!(r["ids_checked"], 1);
     assert_eq!(r["ids_unverifiable"], 1);
 }
+
+/// Experiment D: the four structured handoff flags are optional. Given, each is
+/// stored as its own field and rendered into the body; absent, the record is
+/// exactly what `--findings` alone always wrote.
+#[test]
+fn structured_handoff_fields_are_stored_and_rendered_and_optional() {
+    let repo = handoff_repo();
+    std::fs::write(repo.path().join("ev.txt"), "cargo test: 12 passed\n").unwrap();
+    assert_ok(&pact(
+        repo.path(),
+        "finisher",
+        &[
+            "handoff",
+            "m-aaa",
+            "--confidence",
+            "high",
+            "--findings",
+            "parser done",
+            "--state",
+            "branch wt/m-aaa at abc123",
+            "--evidence",
+            "@ev.txt",
+            "--remaining",
+            "error messages",
+            "--accept",
+            "cargo test parser",
+        ],
+    ));
+    let rows: Vec<serde_json::Value> =
+        std::fs::read_to_string(repo.path().join(".pact/messages.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+    let r = rows.iter().find(|r| r["thread"] == "bead:m-bbb").unwrap();
+    assert_eq!(r["handoff_state"], "branch wt/m-aaa at abc123");
+    assert_eq!(r["handoff_evidence"], "cargo test: 12 passed");
+    assert_eq!(r["handoff_remaining"], "error messages");
+    assert_eq!(r["handoff_acceptance"], "cargo test parser");
+    let body = r["body"].as_str().unwrap();
+    assert!(body.contains("parser done"), "{body}");
+    assert!(body.contains("Evidence:\ncargo test: 12 passed"), "{body}");
+
+    // Without them, no field is written.
+    assert_ok(&pact(
+        repo.path(),
+        "finisher",
+        &[
+            "handoff",
+            "m-aaa",
+            "--confidence",
+            "low",
+            "--findings",
+            "plain",
+        ],
+    ));
+    let last: serde_json::Value = serde_json::from_str(
+        std::fs::read_to_string(repo.path().join(".pact/messages.jsonl"))
+            .unwrap()
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(last["body"].as_str().unwrap().contains("plain"), "{last}");
+    for f in [
+        "handoff_state",
+        "handoff_evidence",
+        "handoff_remaining",
+        "handoff_acceptance",
+    ] {
+        assert!(last.get(f).is_none(), "{f} on a plain handoff: {last}");
+    }
+
+    // An empty structured field is refused like an empty --findings.
+    std::fs::write(repo.path().join("empty.txt"), "\n").unwrap();
+    let out = pact(
+        repo.path(),
+        "finisher",
+        &[
+            "handoff",
+            "m-aaa",
+            "--confidence",
+            "low",
+            "--findings",
+            "x",
+            "--remaining",
+            "@empty.txt",
+        ],
+    );
+    assert!(!out.status.success());
+    assert!(stderr_of(&out).contains("empty"), "{}", stderr_of(&out));
+}

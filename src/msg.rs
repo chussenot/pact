@@ -200,6 +200,61 @@ pub struct Record {
     /// Absent on every other kind, and on handoffs written before this existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff_from: Option<String>,
+    /// `kind: "handoff"` only: the structured fields, when the sender gave them.
+    /// Stored flat (`handoff_state`, …) beside `handoff_from`.
+    #[serde(flatten)]
+    pub handoff: HandoffFields,
+}
+
+/// The four optional parts of a structured handoff (Experiment D in the fleet
+/// study). Also rendered into the body, so a human reading the thread sees the
+/// same thing; stored here so a program does not have to parse that prose.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandoffFields {
+    /// What is done and where it lives (branch, commit).
+    #[serde(
+        rename = "handoff_state",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub state: Option<String>,
+    /// What was run and what it showed.
+    #[serde(
+        rename = "handoff_evidence",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub evidence: Option<String>,
+    /// What is not done.
+    #[serde(
+        rename = "handoff_remaining",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub remaining: Option<String>,
+    /// How the inheritor can check the inherited work.
+    #[serde(
+        rename = "handoff_acceptance",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub acceptance: Option<String>,
+}
+
+impl HandoffFields {
+    /// The labelled sections appended to the body, in a fixed order; empty when
+    /// no field was given.
+    pub fn render(&self) -> String {
+        [
+            ("State", &self.state),
+            ("Evidence", &self.evidence),
+            ("Remaining", &self.remaining),
+            ("Acceptance", &self.acceptance),
+        ]
+        .iter()
+        .filter_map(|(label, v)| v.as_ref().map(|v| format!("\n\n{label}:\n{v}")))
+        .collect()
+    }
 }
 
 /// One message as every `--json` consumer already knows it.
@@ -592,8 +647,9 @@ pub fn post_to_thread(
     from_bead: &str,
     subject: &str,
     body: &str,
+    fields: &HandoffFields,
 ) -> Result<Record> {
-    let body = cap_handoff(body);
+    let body = cap_handoff(&format!("{body}{}", fields.render()));
     let id = message_id(agent, &[], Some(thread), subject, &body);
     let record = Record {
         thread: thread.to_string(),
@@ -608,6 +664,7 @@ pub fn post_to_thread(
         about: Vec::new(),
         chain_hash: None,
         handoff_from: Some(from_bead.to_string()),
+        handoff: fields.clone(),
         ..attribution_of()
     };
     append(repo_root, &record)?;
@@ -678,6 +735,7 @@ fn attribution_of() -> Record {
         about: Vec::new(),
         chain_hash: None,
         handoff_from: None,
+        handoff: HandoffFields::default(),
         harness: who.harness,
         model: who.model,
         harness_session: who.session,
@@ -822,6 +880,7 @@ pub fn send(
         chain_hash: None,
         // Ordinary correspondence inherits nothing: this is a handoff-only field.
         handoff_from: None,
+        handoff: HandoffFields::default(),
         harness: who.harness,
         model: who.model,
         harness_session: who.session,
@@ -2087,7 +2146,16 @@ mod handoff_tests {
             .collect::<Vec<_>>()
             .join("\n");
 
-        let r = post_to_thread(tmp.path(), "finisher", "bead:m-bbb", "m-aaa", "s", &long).unwrap();
+        let r = post_to_thread(
+            tmp.path(),
+            "finisher",
+            "bead:m-bbb",
+            "m-aaa",
+            "s",
+            &long,
+            &HandoffFields::default(),
+        )
+        .unwrap();
 
         let lines = r.body.lines().count();
         assert!(lines < 500, "it must actually be cut: {lines}");
@@ -2108,7 +2176,16 @@ mod handoff_tests {
     #[test]
     fn a_handoff_records_who_it_is_from_and_who_it_is_for() {
         let tmp = repo();
-        let r = post_to_thread(tmp.path(), "finisher", "bead:m-bbb", "m-aaa", "s", "body").unwrap();
+        let r = post_to_thread(
+            tmp.path(),
+            "finisher",
+            "bead:m-bbb",
+            "m-aaa",
+            "s",
+            "body",
+            &HandoffFields::default(),
+        )
+        .unwrap();
 
         assert_eq!(r.thread, "bead:m-bbb", "addressed to the WORK");
         assert_eq!(r.handoff_from.as_deref(), Some("m-aaa"));

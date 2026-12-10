@@ -205,6 +205,20 @@ pub(crate) enum Command {
         /// content.
         #[arg(long)]
         findings: String,
+        /// Optional: what is done and where it lives (branch, commit). `@path`
+        /// reads a file. The four structured flags are an experiment, not a
+        /// requirement: `--findings` alone is a complete handoff.
+        #[arg(long)]
+        state: Option<String>,
+        /// Optional: what was run and what it showed. `@path` reads a file.
+        #[arg(long)]
+        evidence: Option<String>,
+        /// Optional: what is not done. `@path` reads a file.
+        #[arg(long)]
+        remaining: Option<String>,
+        /// Optional: how the next agent can check the work. `@path` reads a file.
+        #[arg(long)]
+        accept: Option<String>,
     },
     /// Threaded messages between agents, in pact's own append-only store.
     Msg {
@@ -798,6 +812,10 @@ pub(crate) fn run(cli: Cli) -> Result<i32> {
             bead,
             confidence,
             findings,
+            state,
+            evidence,
+            remaining,
+            accept,
         } => run_handoff(
             &cwd,
             cli.agent.as_deref(),
@@ -805,6 +823,7 @@ pub(crate) fn run(cli: Cli) -> Result<i32> {
             &bead,
             confidence,
             &findings,
+            [state, evidence, remaining, accept],
         )
         .map(|()| 0),
         Command::Doctor { fix } => run_doctor(&cwd, cli.json, fix, cli.agent.as_deref()),

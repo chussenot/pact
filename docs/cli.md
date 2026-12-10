@@ -61,7 +61,7 @@ pact context set <key> <value>
 pact plan lint <manifest>
 pact plan add <bead> --from <bead> [--depends-on <bead>...]
 pact plan ready
-pact handoff <bead> --confidence <high|medium|low> --findings <text|@file>
+pact handoff <bead> --confidence <high|medium|low> --findings <text|@file> [--state <text|@file>] [--evidence <text|@file>] [--remaining <text|@file>] [--accept <text|@file>]
 pact init [--print] [--no-commit] [--force]
 pact doctor [--fix]
 pact audit [--check <double-win|stale-holds|chain-integrity|commit-correlation|merge-divergence|claim-lease-divergence|retry-storm|silent-contention|topology|gate-order>] [--expect <worktrees|main|any>] [--since <rfc3339|duration>] [--include-annotated] [--compare <path>] [--export <path>] [--allow-main <agent>...] [--strict]
