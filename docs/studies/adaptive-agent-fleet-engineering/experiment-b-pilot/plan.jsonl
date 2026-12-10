@@ -1,0 +1,8 @@
+{"id": "xb-gis", "wave": 1, "files": ["src/game/stats.rs", "src/game/mod.rs"], "depends_on": []}
+{"id": "xb-ebj", "wave": 2, "files": ["src/game/mod.rs", "src/game/tests/stats.rs", "src/game/tests/mod.rs"], "depends_on": ["xb-gis"]}
+{"id": "xb-82w", "wave": 3, "files": ["src/render/screens.rs", "src/render/app.rs"], "depends_on": ["xb-ebj"]}
+{"id": "xb-u0b", "wave": 4, "files": ["src/render/cli.rs", "src/render/app.rs"], "depends_on": ["xb-82w"]}
+{"id": "xb-lo4", "wave": 1, "files": ["src/game/tests/autopilot.rs"], "depends_on": []}
+{"id": "xb-77g", "wave": 1, "files": ["src/render/particles.rs"], "depends_on": []}
+{"id": "xb-cds", "wave": 1, "files": ["src/render/input.rs"], "depends_on": []}
+{"id": "xb-t09", "wave": 1, "files": ["src/render/hud.rs", "src/render/art.rs", "src/render/sprites.rs"], "depends_on": []}
