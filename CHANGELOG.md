@@ -10,6 +10,29 @@ reasoning a commit subject cannot.
 [conventional commits]: https://www.conventionalcommits.org/
 
 - - -
+## 0.22.0 - 2026-12-10
+#### Features
+- (**otel**) adopt a W3C TRACEPARENT as the root span's parent - (9a06dba) - Clement Hussenot
+- (**otel**) put PACT_RUN and PACT_ATTEMPT on the root span - (4a2e5c7) - Clement Hussenot
+- (**plan**) report started beads gone quiet against policy.retry-max - (736db44) - Clement Hussenot
+#### Documentation
+- (**study**) Phase 3A criterion (2) met by the real wave 2026-12-10-pvwave - (8b9bb0f) - Clement Hussenot
+- (**study**) D21 telemetry correlates, the ledger records; Phase 4 preparation - (9f82b16) - Clement Hussenot
+#### Build system
+- (**mise**) pin recount 0.6.0 in the cloud toolset - (ca07512) - Clement Hussenot
+#### Miscellaneous Chores
+- (**beads**) Phase 3A follow-ups: stalled and telemetry joins, experiment workload - (ca83cf8) - Clement Hussenot
+- (**beads**) close pact-2bn.1, Phase 3A released in 0.21.0 - (1774530) - Clement Hussenot
+- (**mise**) load a gitignored .env for local OTLP export - (ef109a8) - Clement Hussenot
+- (**pact**) coordination log and beads - (c5af5b8) - Clement Hussenot
+- (**pact**) coordination log and beads - (036c66e) - Clement Hussenot
+- (**pact**) coordination log - (c9dbb4a) - Clement Hussenot
+- (**pact**) coordination log - (828b551) - Clement Hussenot
+- Add the interactions - (69a2d1e) - Clement Hussenot
+- Add events - (4a4f3db) - Clement Hussenot
+
+- - -
+
 ## 0.21.0 - 2026-12-10
 #### Features
 - (**plan**) pact plan next, an advisory ranking of what could start - (5eda1a7) - Clement Hussenot
