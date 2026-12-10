@@ -28,6 +28,11 @@ mr-boxington = "1.22.0"
 worktrunk = { version = "latest", workflow = "release.yaml" }
 
 [env]
+# Telemetry settings that are this machine's, not the repository's: a local
+# collector's address, say. Gitignored; `.env.example` lists the variables, and a
+# missing `.env` is simply nothing loaded. The tasks that spawn pact by the
+# thousand (test, otel, bench, check-docs) switch export off for themselves.
+_.file = ".env"
 # Every feature this repo can build, in one place so the tasks cannot disagree
 # about what "all of them" means. Local development builds with all of it: what
 # you run is then what you tested, and an off-by-default feature that nothing
@@ -67,6 +72,7 @@ description = "Run the test suite with every feature, then again with none"
 # It is also a supported configuration in its own right, not just a CI mimic:
 # `init`, `lease`, `log` and most of `doctor` work with no Beads CLI at all, and
 # exit 3 is documented for the parts that do not.
+env = { OTEL_SDK_DISABLED = "true" }  # a test run is not telemetry; the otel tests set their own
 run = [
   "cargo test",
   "cargo test --features $PACT_ALL_FEATURES",
@@ -90,6 +96,7 @@ description = "Measure the lease hot path (criterion, dev-only, no bd on PATH)"
 # Not part of `check`: it takes minutes and asserts a property of the machine as
 # much as of the code. `scripts/bench-budget.sh` is the assertion; this is the
 # whole suite for reading. See docs/performance.md.
+env = { OTEL_SDK_DISABLED = "true" }  # a test run is not telemetry; the otel tests set their own
 run = "scripts/bench-budget.sh"
 
 [tasks.fmt]
@@ -113,6 +120,7 @@ run = [
 
 [tasks."check-docs"]
 description = "Fail if README/docs drift from the real CLI: missing commands or flags, dead relative links, undocumented doctor checks (pact-qbo)"
+env = { OTEL_SDK_DISABLED = "true" }  # a test run is not telemetry; the otel tests set their own
 run = "./scripts/check-docs.sh"
 
 [tasks.otel]
@@ -134,6 +142,7 @@ description = "Clippy + test the opt-in `otel` feature, and prove it still costs
 # that only compiles when `ui` is also on is invisible to an all-features build
 # and breaks for the user who asked for `mcp` alone. `mise run build` wants every
 # feature; this task wants the combinations, which is the opposite job.
+env = { OTEL_SDK_DISABLED = "true" }  # a test run is not telemetry; the otel tests set their own
 run = [
   "cargo clippy --all-targets --features ui,otel -- -D warnings",
   "cargo test --features ui,otel",

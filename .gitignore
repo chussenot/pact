@@ -37,3 +37,6 @@ tmp/*
 
 antithesis
 .claude/skills/*
+
+# Machine-local environment, loaded by mise; .env.example is the template.
+.env
