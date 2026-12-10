@@ -281,10 +281,13 @@ count is grounded in rows pact already writes, so Phase 3 is two increments:
 **Status, 2026-12-10, late.** (1) is met for the rows marked Done: merged and
 released in pact 0.21.0 and recount 0.6.0 tags (recount's 0.6.0 binaries are not
 published: its release build failed installing `musl-tools`). The `stalled` and
-telemetry rows are on `feat/plan-next-stalled`, unreleased. (2) is not met:
-the planner was validated on a NicoloBros follow-up plan
-(`docs/plan-next-validation.md` in that repository), scripted, not a wave of
-real agents. (3) is not met: neither experiment has been run. **Phase 3A is
+telemetry rows are merged to master, unreleased. **(2) is met**: run
+`2026-12-10-pvwave` on NicoloBros, five real headless workers spawned from
+`plan next` under `concurrency-cap 2`, three verified `pact merge`s, the policy
+reported by recount, realised concurrency never above the cap, `stalled` empty
+throughout, 204 s and 1.23 USD for five verified tasks
+(`docs/plan-next-validation.md` in NicoloBros). It produced no D20 evidence: the
+spawn-to-first-lease window was 5–9 s, measured from telemetry. (3) is not met: neither experiment has been run. **Phase 3A is
 not complete.**
 
 ### Phase 3B — Dispatch-dependent scheduling (not scheduled)
