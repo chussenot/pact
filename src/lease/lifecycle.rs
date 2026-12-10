@@ -585,9 +585,17 @@ pub(super) fn acquire_inner(
                     agent,
                     "stolen",
                     &relative,
+                    // The taker's note rides along: `log_caused` parses the bead
+                    // from `detail`, so without it this row carries no bead.
                     Some(format!(
-                        "took over expired lease of {} (ttl {}s)",
-                        existing.agent, existing.ttl_secs
+                        "took over expired lease of {} (ttl {}s){}",
+                        existing.agent,
+                        existing.ttl_secs,
+                        new_lease
+                            .note
+                            .as_deref()
+                            .map(|n| format!(": {n}"))
+                            .unwrap_or_default()
                     )),
                     // The NEW holder's ttl: this row opens their window.
                     new_lease.ttl_secs,

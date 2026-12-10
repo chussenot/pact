@@ -8494,6 +8494,35 @@ fn structured_handoff_fields_are_stored_and_rendered_and_optional() {
     assert!(stderr_of(&out).contains("empty"), "{}", stderr_of(&out));
 }
 
+/// pact-r69: a takeover's `stolen` row used to carry only pact's own sentence,
+/// so the taker's bead was lost and a consumer saw no attempt start for them.
+#[test]
+fn takeover_row_keeps_the_takers_bead() {
+    let tmp = init_repo();
+    let lock = tmp.path().join(".pact/leases/t.rs.lock");
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    let stale = chrono::Utc::now() - chrono::Duration::seconds(2000);
+    std::fs::write(
+        &lock,
+        serde_json::json!({
+            "agent": "dead", "path": "t.rs",
+            "acquired_at": stale.to_rfc3339(), "ttl_secs": 900, "note": "old"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_ok(&pact(
+        tmp.path(),
+        "taker",
+        &["lease", "acquire", "t.rs", "--note", "m-t7k: resume"],
+    ));
+    let row = events(tmp.path())
+        .into_iter()
+        .find(|e| e["kind"] == "stolen")
+        .expect("a stolen row");
+    assert_eq!(row["bead"], "m-t7k", "{row:?}");
+}
+
 /// pact-6tv: in both bare layouts the state dir is outside every checkout, so the
 /// logs can never be committed — doctor must not say "commit it and it travels".
 #[test]
