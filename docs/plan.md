@@ -288,6 +288,16 @@ dependent(s) downstream, longest chain 2`, `ready 31m, over policy.dispatch-max 
 could not be evaluated for it. Beads of the plan that cannot start yet are listed
 under `blocked`, each with the dependencies it waits on.
 
+Beads that started and went quiet are listed under `stalled`: a ledger row, not
+landed, no live lease and no finished branch in `plan ready`'s unmerged list. Each
+carries its `attempt` (the highest `PACT_ATTEMPT` its rows declare, else `null`),
+`quiet_secs` since its last row, and `retry_budget_spent`: `true` once `attempt`
+has reached `policy.retry-max`, so one more try would exceed it; `null` when the
+policy or the attempt is unknown. They are never ranked: whether to retry is the
+orchestrator's call. pact cannot tell a stalled bead from one landed outside
+`pact merge` (a merge on the forge writes no `merged` row), so read it as "no
+visible activity", not "abandoned".
+
 **Policies.** The four `policy.*` context rows are read and reported under `policy`,
 each with the raw `value`, what pact `parsed`, and why a value was ignored:
 
@@ -296,7 +306,7 @@ each with the raw `value`, what pact `parsed`, and why a value was ignored:
 | `policy.concurrency-cap` | count | `slots` = cap minus attempts in flight; candidates past it get `within_cap: false` |
 | `policy.dispatch-max` | duration | a ready age past it is a reason, and flagged in `plan ready` |
 | `policy.merge-lag-max` | duration | flagged in `plan ready`'s unmerged list |
-| `policy.retry-max` | count | `pact doctor`'s `retry budget` check |
+| `policy.retry-max` | count | `stalled[].retry_budget_spent`, and `pact doctor`'s `retry budget` check |
 
 An absent policy is reported as `policy.<name> not set` under `missing`, never
 replaced by a default. There is no other source for them: no configuration file.

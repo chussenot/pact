@@ -8034,6 +8034,49 @@ fn next_json(repo: &Path, args: &[&str]) -> serde_json::Value {
     serde_json::from_str(&stdout_of(&out)).unwrap()
 }
 
+/// A bead that started, released everything and never landed is invisible to
+/// the ranking (it has a row) and to in-flight (no lease): `stalled` names it,
+/// with its declared attempt against `policy.retry-max`.
+#[test]
+fn plan_next_reports_a_started_bead_gone_quiet_against_the_retry_budget() {
+    let repo = handoff_repo();
+    let r = repo.path();
+    let mut row: serde_json::Value = serde_json::from_str(&ledger_row(
+        "2026-01-01T00:00:00+00:00",
+        "acquired",
+        "br-aaa",
+        Some("m-aaa"),
+    ))
+    .unwrap();
+    row["attempt"] = 2.into();
+    write_ledger(
+        r,
+        &[
+            row.to_string(),
+            ledger_row("2026-01-01T01:00:00+00:00", "released", "br-aaa", None),
+        ],
+    );
+    let v = next_json(r, &[]);
+    assert_eq!(v["stalled"][0]["bead"], "m-aaa", "{v:#}");
+    assert_eq!(v["stalled"][0]["attempt"], 2);
+    assert_eq!(
+        v["stalled"][0]["retry_budget_spent"],
+        serde_json::Value::Null
+    );
+    assert_ok(&pact(
+        r,
+        "orch",
+        &["context", "set", "policy.retry-max", "2"],
+    ));
+    let v = next_json(r, &[]);
+    assert_eq!(v["stalled"][0]["retry_budget_spent"], true, "{v:#}");
+    let text = stdout_of(&pact(r, "orch", &["plan", "next"]));
+    assert!(
+        text.contains("m-aaa  quiet") && text.contains("policy.retry-max 2 spent"),
+        "{text}"
+    );
+}
+
 /// Phase 3A: m-aaa landed, so m-bbb and m-ccc are ready. A live lease on
 /// m-bbb's declared file ranks it last, with the reason; the policies in force
 /// are read from context rows, and an absent one is reported as absent.

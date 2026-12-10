@@ -983,6 +983,28 @@ pub struct Blocked {
     pub blocked_by: Vec<String>,
 }
 
+/// A bead of the plan that started and went quiet: a ledger row, not landed, no
+/// live lease, no finished branch waiting to merge. Stalled, or finished somewhere
+/// pact cannot see (a merge outside `pact merge`); pact cannot tell which.
+#[derive(Debug, Serialize)]
+pub struct Stalled {
+    pub bead: String,
+    /// The highest `PACT_ATTEMPT` its rows carry; `null`: none declared one.
+    pub attempt: Option<u32>,
+    pub last_row: String,
+    pub quiet_secs: i64,
+    /// `attempt >= policy.retry-max`: one more try would exceed it. `null` when
+    /// the policy is not set or the attempt is unknown.
+    pub retry_budget_spent: Option<bool>,
+}
+
+/// What the ledger shows of a started bead.
+pub struct Seen {
+    pub attempt: Option<u32>,
+    pub last_row: String,
+    pub quiet_secs: i64,
+}
+
 /// Attempts in flight, as far as leases show them.
 #[derive(Debug, Serialize)]
 pub struct InFlight {
@@ -1000,6 +1022,9 @@ pub struct Next {
     pub advisory: bool,
     pub candidates: Vec<Candidate>,
     pub blocked: Vec<Blocked>,
+    /// Started beads with no visible activity; never ranked, a retry is the
+    /// orchestrator's call.
+    pub stalled: Vec<Stalled>,
     pub in_flight: InFlight,
     /// `policy.concurrency-cap` minus `in_flight.count`; `null` when no cap is set.
     pub slots: Option<usize>,
@@ -1016,6 +1041,10 @@ pub struct NextInput {
     pub landed: BTreeSet<String>,
     /// Beads with any ledger row.
     pub started: BTreeSet<String>,
+    /// `bead -> what its rows show`; read for [`Stalled`].
+    pub seen: BTreeMap<String, Seen>,
+    /// Beads with a finished branch `plan ready` lists as unmerged.
+    pub unmerged: BTreeSet<String>,
     /// `plan ready`'s startable list.
     pub ready: Vec<StartReady>,
     pub leases: Vec<LiveLease>,
@@ -1230,10 +1259,33 @@ pub fn rank(input: &NextInput) -> Next {
         })
         .collect();
 
+    let retry_max = input.policy.retry_max.parsed;
+    let stalled = input
+        .edges
+        .keys()
+        .filter(|b| {
+            input.started.contains(*b)
+                && !input.landed.contains(*b)
+                && !in_flight.contains(b.as_str())
+                && !input.unmerged.contains(*b)
+        })
+        .filter_map(|b| {
+            let s = input.seen.get(b)?;
+            Some(Stalled {
+                bead: b.clone(),
+                attempt: s.attempt,
+                last_row: s.last_row.clone(),
+                quiet_secs: s.quiet_secs,
+                retry_budget_spent: retry_max.zip(s.attempt).map(|(max, n)| u64::from(n) >= max),
+            })
+        })
+        .collect();
+
     Next {
         advisory: true,
         candidates,
         blocked,
+        stalled,
         in_flight: InFlight {
             count: in_flight.len(),
             beads: in_flight.into_iter().map(String::from).collect(),
@@ -1252,6 +1304,25 @@ pub fn next(repo_root: &Path, manifest: Option<&Path>, limit: Option<usize>) -> 
     let ready = ready(repo_root)?;
     let landed = landed(&rows).1.into_keys().collect();
     let started = rows.iter().filter_map(|e| e.bead.clone()).collect();
+    let now = chrono::Utc::now();
+    let mut seen: BTreeMap<String, Seen> = BTreeMap::new();
+    for r in &rows {
+        let Some(b) = &r.bead else { continue };
+        let quiet_secs = at_of(&r.at).map_or(0, |t| (now - t).num_seconds());
+        let s = seen.entry(b.clone()).or_insert(Seen {
+            attempt: None,
+            last_row: String::new(),
+            quiet_secs,
+        });
+        s.attempt = s.attempt.max(r.attempt);
+        s.last_row.clone_from(&r.at);
+        s.quiet_secs = quiet_secs;
+    }
+    let unmerged = ready
+        .finished_not_merged
+        .iter()
+        .map(|u| u.bead.clone())
+        .collect();
     let edges = snapshot(repo_root)
         .map(|s| {
             s.all_edges()
@@ -1306,6 +1377,8 @@ pub fn next(repo_root: &Path, manifest: Option<&Path>, limit: Option<usize>) -> 
         edges,
         landed,
         started,
+        seen,
+        unmerged,
         policy: ready.policy.clone(),
         notes: ready.notes.clone(),
         ready: ready.ready_to_start,
@@ -1340,6 +1413,27 @@ pub fn render_next(n: &Next) -> String {
                 .iter()
                 .map(|b| format!("  {}  waits on {}", b.bead, b.blocked_by.join(", "))),
         );
+    }
+    if !n.stalled.is_empty() {
+        out.push(format!(
+            "stalled ({}): started, no live lease, no unmerged branch — stalled, or landed outside pact merge",
+            n.stalled.len()
+        ));
+        out.extend(n.stalled.iter().map(|s| {
+            let attempt = s
+                .attempt
+                .map_or("attempt unknown".to_string(), |a| format!("attempt {a}"));
+            let budget = match (s.retry_budget_spent, &n.policy.retry_max.value) {
+                (Some(true), Some(v)) => format!(", policy.retry-max {v} spent"),
+                (Some(false), Some(v)) => format!(", within policy.retry-max {v}"),
+                _ => String::new(),
+            };
+            format!(
+                "  {}  quiet {}, {attempt}{budget}",
+                s.bead,
+                crate::lease::human_secs(s.quiet_secs)
+            )
+        }));
     }
     out.push(format!(
         "in flight (estimated from live leases): {}{}",
@@ -1863,6 +1957,8 @@ mod tests {
             .into(),
             landed: BTreeSet::new(),
             started: BTreeSet::new(),
+            seen: BTreeMap::new(),
+            unmerged: BTreeSet::new(),
             ready,
             leases: vec![],
             manifest: None,
@@ -1938,6 +2034,56 @@ mod tests {
         assert_eq!(
             b,
             [("b", &["a".to_string()][..]), ("c", &["b".to_string()][..])]
+        );
+    }
+
+    #[test]
+    fn a_started_bead_gone_quiet_is_stalled_and_checked_against_retry_max() {
+        let seen = |attempt| Seen {
+            attempt,
+            last_row: "2026-12-10T10:00:00Z".into(),
+            quiet_secs: 600,
+        };
+        let mut i = input(vec![]);
+        for b in ["a", "b", "c", "d"] {
+            i.started.insert(b.into());
+        }
+        i.seen = [
+            ("a".to_string(), seen(Some(2))),
+            ("b".to_string(), seen(Some(1))),
+            ("c".to_string(), seen(None)),
+            ("d".to_string(), seen(Some(9))),
+        ]
+        .into();
+        i.landed.insert("d".into()); // landed: never stalled
+        i.unmerged.insert("c".into()); // waiting to merge: not stalled
+        i.leases.push(LiveLease {
+            path: "x".into(),
+            agent: "w".into(),
+            bead: Some("b".into()),
+            remaining_secs: 60,
+        }); // in flight: not stalled
+        let spent = |n: &Next| -> Vec<(String, Option<bool>)> {
+            n.stalled
+                .iter()
+                .map(|s| (s.bead.clone(), s.retry_budget_spent))
+                .collect()
+        };
+        assert_eq!(
+            spent(&rank(&i)),
+            [("a".to_string(), None)],
+            "no policy: unknown"
+        );
+        i.policy = Policies::from_context(&[("policy.retry-max".into(), "2".into())].into());
+        assert_eq!(spent(&rank(&i)), [("a".to_string(), Some(true))]);
+        i.leases.clear();
+        i.policy = Policies::from_context(&[("policy.retry-max".into(), "3".into())].into());
+        assert_eq!(
+            spent(&rank(&i)),
+            [
+                ("a".to_string(), Some(false)),
+                ("b".to_string(), Some(false))
+            ]
         );
     }
 
