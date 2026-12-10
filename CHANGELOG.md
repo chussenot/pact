@@ -10,6 +10,18 @@ reasoning a commit subject cannot.
 [conventional commits]: https://www.conventionalcommits.org/
 
 - - -
+## 0.21.0 - 2026-12-10
+#### Features
+- (**plan**) pact plan next, an advisory ranking of what could start - (5eda1a7) - Clement Hussenot
+#### Documentation
+- (**study**) split Phase 3 into advisory scheduling without dispatch (3A) and on evidence (3B) - (1dab46e) - Clement Hussenot
+#### Miscellaneous Chores
+- (**beads**) close the Phase 2 epic - (14eac43) - Clement Hussenot
+- (**pact**) coordination log - (68837fc) - Clement Hussenot
+- (**pact**) coordination log and beads for Phase 3A - (aa1398c) - Clement Hussenot
+
+- - -
+
 ## 0.20.0 - 2026-12-10
 #### Features
 - (**audit**) count `cause` in the summary's fields-recorded line - (79fe53b) - Claude, *Claude Opus 5.5*
