@@ -190,6 +190,27 @@ mod imp {
     //! The feature is on. Everything here is `std` plus `serde_json`, which
     //! pact already depends on — see the module docs for why not the SDK.
 
+    /// A W3C `traceparent` of version `00`: `(trace id, parent span id)`, else
+    /// `None`. Claude Code hands one to every tool shell when its tracing is on,
+    /// so adopting it nests pact's root span under the agent's tool span — the
+    /// one exact link from `pact.agent` to the harness's `agent_id`. Anything
+    /// malformed, or an all-zero id the spec calls invalid, is ignored.
+    pub(super) fn traceparent(s: &str) -> Option<(u128, u64)> {
+        let mut p = s.trim().split('-');
+        let (v, t, sp, f) = (p.next()?, p.next()?, p.next()?, p.next()?);
+        let hex = |x: &str, n: usize| {
+            x.len() == n && x.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        };
+        if p.next().is_some() || v != "00" || !hex(t, 32) || !hex(sp, 16) || !hex(f, 2) {
+            return None;
+        }
+        let (t, sp) = (
+            u128::from_str_radix(t, 16).ok()?,
+            u64::from_str_radix(sp, 16).ok()?,
+        );
+        (t != 0 && sp != 0).then_some((t, sp))
+    }
+
     /// A canonical 8-4-4-4-12 lowercase-hex UUID, and nothing else.
     ///
     /// Deliberately strict rather than a length check: this value becomes part of
@@ -301,6 +322,8 @@ mod imp {
         headers: Vec<(String, String)>,
         resource: Vec<Attr>,
         trace_id: u128,
+        /// The span a valid `TRACEPARENT` named: the root span's parent.
+        remote_parent: Option<u64>,
         /// Whole-request budget: connect + write + read together.
         request_timeout: Duration,
         /// When this process started collecting, in epoch nanos. DELTA data
@@ -507,7 +530,11 @@ mod imp {
         if traces.is_none() && metrics.is_none() {
             return None;
         }
-        let trace_id = random_u128()?;
+        let remote = env("TRACEPARENT").and_then(|t| traceparent(&t));
+        let trace_id = match remote {
+            Some((t, _)) => t,
+            None => random_u128()?,
+        };
 
         // Resource attributes only: identity that is constant for the process.
         // No service.instance.id — the OTel guidance assumes a long-lived
@@ -568,6 +595,7 @@ mod imp {
             headers: parse_headers(),
             resource,
             trace_id,
+            remote_parent: remote.map(|(_, sp)| sp),
             request_timeout: Duration::from_millis(timeout.max(1)),
             start_ns: now_ns(),
             spans: Mutex::new(Vec::new()),
@@ -933,7 +961,7 @@ mod imp {
                     "endTimeUnixNano": s.end_ns.to_string(),
                     "attributes": kv_list(&s.attrs),
                 });
-                if let Some(p) = s.parent {
+                if let Some(p) = s.parent.or(st.remote_parent) {
                     o["parentSpanId"] = json!(format!("{p:016x}"));
                 }
                 if let Some(kind) = s.error {
@@ -1185,6 +1213,7 @@ mod imp {
                 headers: Vec::new(),
                 resource: Vec::new(),
                 trace_id: 1,
+                remote_parent: None,
                 request_timeout: Duration::from_millis(PER_REQUEST_MS),
                 start_ns: now_ns() - 1_000_000,
                 spans: Mutex::new(Vec::new()),
@@ -1433,6 +1462,27 @@ mod tests {
     /// series per invocation) applied a second time (pact-acf).
     // Only exists in the otel build: is_uuid guards a resource attribute a
     // default build never constructs.
+    #[cfg(feature = "otel")]
+    #[test]
+    fn only_a_valid_version_00_traceparent_is_adopted() {
+        use super::imp::traceparent;
+        assert_eq!(
+            traceparent("00-14602e56190893ca3ba0bba0d845bb3c-b987a2436fabd583-01"),
+            Some((0x14602e56190893ca3ba0bba0d845bb3c, 0xb987a2436fabd583))
+        );
+        for bad in [
+            "",
+            "01-14602e56190893ca3ba0bba0d845bb3c-b987a2436fabd583-01", // unknown version
+            "00-00000000000000000000000000000000-b987a2436fabd583-01", // zero trace id
+            "00-14602e56190893ca3ba0bba0d845bb3c-0000000000000000-01", // zero span id
+            "00-14602E56190893CA3BA0BBA0D845BB3C-b987a2436fabd583-01", // uppercase
+            "00-14602e56190893ca3ba0bba0d845bb3-b987a2436fabd583-01",  // short trace id
+            "00-14602e56190893ca3ba0bba0d845bb3c-b987a2436fabd583-01-x",
+        ] {
+            assert_eq!(traceparent(bad), None, "{bad:?}");
+        }
+    }
+
     #[cfg(feature = "otel")]
     #[test]
     fn only_a_real_uuid_is_accepted_as_a_session_id() {

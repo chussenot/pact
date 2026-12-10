@@ -396,6 +396,30 @@ empty string is a series too. Running pact from a plain terminal outside Claude
 Code is that same absent case, which is correct — there is no session to join
 to.
 
+### One trace per agent, when Claude Code traces too
+
+`session.id` stops at the session: every subagent reports its parent's, so it
+cannot tell fleet workers apart. With Claude Code's beta tracing on
+(`CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, `OTEL_TRACES_EXPORTER=otlp`), Claude Code
+puts a W3C `TRACEPARENT` in the environment of every tool shell, and pact adopts
+it: its root span takes that trace id and names the tool's span as its parent.
+A valid version-`00` value only; anything else is ignored and pact starts its own
+trace, as before. Measured with Claude Code 2.1.341, one subagent running
+`pact lease ls`:
+
+```
+claude_code.tool  (tool_name=Bash, agent_id=af9fc478a97c3060f)
+└─ claude_code.tool.execution
+   └─ lease ls  (pact.agent=tp-worker-1)
+```
+
+`agent_id` is the id in the subagent's transcript name,
+`subagents/agent-af9fc478a97c3060f.jsonl` — the key that is not in the agent's
+environment (`harness.rs`, `PACT_HARNESS_SUBAGENT`). So a trace query maps each
+`pact.agent` to its transcript exactly, where a post-hoc join otherwise matches
+on time. Claude Code's spans carry the prompt as `<REDACTED>` unless
+`OTEL_LOG_USER_PROMPTS` is set, and tool input only with `OTEL_LOG_TOOL_DETAILS`.
+
 Two related gaps, also filed and also not implemented:
 
 - **pact-ebe** — a refused acquire records the blocked agent and the path, but
