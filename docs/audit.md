@@ -131,11 +131,15 @@ knows that row at write time. Nothing infers a cause and writes it back.
 | `notified`, `watch-delivery-failed` | the `released` or `force-released` that triggered the delivery |
 | `stolen` taking over a lapsed lease | the `expired` written just before it |
 | `displaced` | the `stolen` that overrode the live claim |
+| `waited` that ended in an acquire | the `acquired` (or `stolen`, `renewed`) that ended it |
+| `merged` | the merge mutex's `acquired` |
 
 `displaced` points at `stolen`, not the reverse: the steal is written first, on
 purpose (see `double-win`), so it cannot name a row that does not exist yet.
-Not yet linked: `reclaimed` to the `acquired` that opened the hold, `merged` to
-the merge mutex's `acquired`, and a `waited` row to the acquire that ended it.
+`waited` points at the acquire for the same reason: the acquire is written first.
+`reclaimed` is not linked to the `acquired` that opened the hold. That row was
+written by another process, and its id is only known after the lock file is, so
+the lock cannot carry it without a second write on every acquire.
 
 ## The checks
 

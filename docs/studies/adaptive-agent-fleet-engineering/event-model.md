@@ -110,8 +110,8 @@ Set only where the process writing the row knows the cause.
 | `notified`, `watch-delivery-failed` | the `released` that triggered the delivery |
 | `stolen` | the `expired` row written just before it (a takeover) |
 | `displaced` | the `stolen` that overrode the live claim — written after it, so the link runs this way |
-| `acquired` after a `--wait` | the `waited` row |
-| `reclaimed` | the opening `acquired` of the hold it ended |
+| `waited` ending in an acquire | the `acquired` that ended it — written first, so the link runs this way |
+| `reclaimed` | the opening `acquired` of the hold it ended — not written: the lock never learns that id (see `docs/audit.md`) |
 | `merged` | the `acquired` of the merge mutex |
 | `dispatched` with `attempt > 1` | the row that ended the previous attempt (`reclaimed`, `expired`), when the orchestrator passes it |
 

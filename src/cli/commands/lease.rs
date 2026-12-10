@@ -662,7 +662,22 @@ fn acquire_waiting(
         let err = match lease::acquire_many(root, agent, paths, ttl, steal, note.clone()) {
             Ok(outcomes) => {
                 if blocker.is_some() {
-                    log_waited(root, agent, paths, started, "acquired", blocker.as_ref());
+                    // D13: the acquire that ended the wait, on the path waited for.
+                    let want = blocker.as_ref().map(|b| b.lease.path.as_str());
+                    let cause = outcomes
+                        .iter()
+                        .find(|o| Some(o.lease.path.as_str()) == want)
+                        .or(outcomes.first())
+                        .and_then(|o| o.event.clone());
+                    log_waited(
+                        root,
+                        agent,
+                        paths,
+                        started,
+                        "acquired",
+                        blocker.as_ref(),
+                        cause,
+                    );
                 }
                 return Ok(outcomes);
             }
@@ -676,7 +691,15 @@ fn acquire_waiting(
         blocker = holder_of(root, agent, paths).or(blocker);
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() {
-            log_waited(root, agent, paths, started, "timed-out", blocker.as_ref());
+            log_waited(
+                root,
+                agent,
+                paths,
+                started,
+                "timed-out",
+                blocker.as_ref(),
+                None,
+            );
             // The refusal the last attempt produced, unchanged: the exit code
             // stays 2 and the message still names the holder, so a caller that
             // branched on either before `--wait` existed still works.
@@ -721,6 +744,7 @@ fn log_waited(
     started: std::time::Instant,
     outcome: &str,
     blocker: Option<&lease::LeaseEntry>,
+    cause: Option<String>,
 ) {
     let wait_secs = started.elapsed().as_secs_f64();
     let path = blocker
@@ -745,6 +769,7 @@ fn log_waited(
                 .and_then(|b| b.lease.note.as_deref())
                 .and_then(crate::beads::bead_id_in)
                 .map(str::to_string),
+            cause,
             ..Default::default()
         },
     );

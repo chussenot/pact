@@ -6739,6 +6739,10 @@ fn wait_blocks_until_the_holder_releases_and_then_acquires() {
     assert_eq!(rows[0]["holder"], "holder");
     assert_eq!(rows[0]["path"], "a.rs");
     assert!(rows[0]["wait_secs"].as_f64().unwrap() >= 2.0);
+    // D13: the wait names the acquire that ended it.
+    let acquired = rows_of_kind(repo.path(), "acquired");
+    let mine = acquired.iter().rfind(|r| r["agent"] == "waiter").unwrap();
+    assert_eq!(rows[0]["cause"], mine["id"]);
 }
 
 /// A wait that runs out still exits 2 with the refusal it always gave.
@@ -6763,6 +6767,7 @@ fn a_wait_that_times_out_still_exits_2_and_names_the_holder() {
     let rows = rows_of_kind(repo.path(), "waited");
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["outcome"], "timed-out");
+    assert!(rows[0].get("cause").is_none(), "no acquire ended it");
     assert_eq!(rows[0]["holder_bead"], "x-9a2");
     // The refusals the retries wrote name the holder's bead too.
     assert!(rows_of_kind(repo.path(), "refused")
@@ -7188,6 +7193,12 @@ fn a_verified_batch_merge_appends_one_merged_row_with_each_beads_and_the_verify_
     assert_eq!(row["verify_command"], "sleep", "{row}");
     let last = row["merge_commits"][1].as_str().unwrap();
     assert!(last.starts_with(row["head"].as_str().unwrap()), "{row}");
+    // D13: written under the mutex, it names the mutex's acquire.
+    let mutex = rows_of_kind(repo.path(), "acquired")
+        .into_iter()
+        .rfind(|r| r["path"] == ".pact/internal/merge-to-master")
+        .unwrap();
+    assert_eq!(row["cause"], mutex["id"], "{row}");
 
     // `--json` carries the same facts.
     let v = json_stdout(&out);

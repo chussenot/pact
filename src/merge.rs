@@ -121,6 +121,10 @@ pub struct MergeOutcome {
     /// `pact.beads.exec` rule in docs/telemetry.md); absent without `--verify`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verify_command: Option<String>,
+    /// The id of the mutex's `acquired` row, for the `merged` row's `cause`.
+    /// Ledger only: not part of `pact merge --json`.
+    #[serde(skip)]
+    pub cause: Option<String>,
 }
 
 /// `mise` for `FOO=1 mise run check --fast`: the first word that is not an
@@ -554,19 +558,22 @@ pub fn merge(
         verdict: String::new(),
         verify_secs: None,
         verify_command: verify.and_then(program_name),
+        cause: None,
     };
 
     // Contention raises with pact's own exit 2 and its holder/remaining
     // reporting, so a refusal here is indistinguishable from `lease acquire`'s
     // — the same message, the same code, the same advice to subscribe.
-    lease::acquire(
+    // D13: the `merged` row names the acquire of the mutex it was written under.
+    outcome.cause = lease::acquire(
         repo_root,
         agent,
         &key,
         ttl_secs,
         false,
         Some(format!("merging {} into {into}", branches.join(" "))),
-    )?;
+    )?
+    .event;
 
     match merge_while_held(
         repo_root,
@@ -631,6 +638,7 @@ fn record_merged(repo_root: &Path, o: &MergeOutcome) {
             verdict: Some(o.verdict.clone()),
             verify_secs: o.verify_secs,
             verify_command: o.verify_command.clone(),
+            cause: o.cause.clone(),
             // The target branch's commit as the row is written: the last merge
             // commit when it landed, the restored base when it was reverted.
             head: {

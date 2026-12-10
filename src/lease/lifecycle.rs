@@ -470,7 +470,7 @@ pub(super) fn acquire_inner(
                 new_lease.content_hash.as_deref(),
                 facts.left_behind.as_ref(),
             );
-            log_event(
+            let event = log_event(
                 repo_root,
                 agent,
                 "acquired",
@@ -484,6 +484,7 @@ pub(super) fn acquire_inner(
             Ok(AcquireOutcome {
                 lease: new_lease,
                 stolen: false,
+                event,
             })
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -509,7 +510,7 @@ pub(super) fn acquire_inner(
                     ));
                     write_lease_atomic(&lock_path, &new_lease)?;
                     verify_own_lease(&lock_path, agent)?;
-                    log_event(
+                    let event = log_event(
                         repo_root,
                         agent,
                         "stolen",
@@ -525,6 +526,7 @@ pub(super) fn acquire_inner(
                     return Ok(AcquireOutcome {
                         lease: new_lease,
                         stolen: true,
+                        event,
                     });
                 }
                 // Same "ownership unknown" case as release_fs's corrupt-lock
@@ -576,7 +578,7 @@ pub(super) fn acquire_inner(
                 // Reported as `stolen` by AcquireOutcome, so logged as "stolen"
                 // too — but the detail says *why*, because taking over a dead
                 // claim is not the same act as overriding a live one.
-                log_caused(
+                let event = log_caused(
                     repo_root,
                     agent,
                     "stolen",
@@ -597,6 +599,7 @@ pub(super) fn acquire_inner(
                 Ok(AcquireOutcome {
                     lease: new_lease,
                     stolen: true,
+                    event,
                 })
             } else if let Some(theirs) = split_brain_worktree(&existing, &new_lease, agent, steal) {
                 // Same identity, DIFFERENT worktree (pact-3tg). The string
@@ -663,7 +666,7 @@ pub(super) fn acquire_inner(
                 // this branch has, and it existed before this comment did.
                 write_lease_atomic(&lock_path, &new_lease)?;
                 verify_own_lease(&lock_path, agent)?;
-                log_event(
+                let event = log_event(
                     repo_root,
                     agent,
                     "renewed",
@@ -677,6 +680,7 @@ pub(super) fn acquire_inner(
                 Ok(AcquireOutcome {
                     lease: new_lease,
                     stolen: false,
+                    event,
                 })
             } else if steal {
                 crate::output::warn(&format!(
@@ -744,7 +748,7 @@ pub(super) fn acquire_inner(
                     None,
                     // D13: the steal is what displaced them; it is written first
                     // (see above), so the cause can only point this way.
-                    stolen,
+                    stolen.clone(),
                 );
                 count_transition("displaced");
                 count_transition("stolen");
@@ -752,6 +756,7 @@ pub(super) fn acquire_inner(
                 Ok(AcquireOutcome {
                     lease: new_lease,
                     stolen: true,
+                    event: stolen,
                 })
             } else {
                 let (age, remaining) = age_and_remaining(&existing, now);
