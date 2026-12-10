@@ -94,6 +94,7 @@ pub fn checks(root: &Path) -> DoctorReport {
     // that will lose its coordination history at the next clone — and the reader
     // needs to know that is a choice they can reverse with `pact init`.
     checks.push(clone_reach_check(
+        &ctx,
         root,
         agents_md::EVENTS_LOG_PATH,
         "event log survives a clone",
@@ -104,6 +105,7 @@ pub fn checks(root: &Path) -> DoctorReport {
     // in — gitignored while carrying a `merge=union` attribute — had nothing watching for
     // it. The field audit found a repo in exactly that state.
     checks.push(clone_reach_check(
+        &ctx,
         root,
         agents_md::MESSAGES_STORE_PATH,
         "message store survives a clone",
@@ -1184,11 +1186,28 @@ fn export(checks: &[DoctorCheck]) {
 /// Never FAILS, only warns: an ignored log is not a broken repository, only one that will
 /// lose this history at the next clone, and the reader can reverse it with `pact init`.
 fn clone_reach_check(
+    ctx: &repo::RepoContext,
     root: &Path,
     path: &'static str,
     name: &'static str,
     what: &str,
 ) -> DoctorCheck {
+    // Bare layouts keep the state outside every checkout, so no `git add` can ever
+    // reach it, whatever the invoking checkout's tracking says about the same path.
+    if ctx.is_bare_topology() {
+        return DoctorCheck {
+            name,
+            ok: true,
+            warn: true,
+            detail: format!(
+                "{path} lives in {}, outside every checkout of this bare repository, so no \
+                 checkout can commit it and a clone starts with NO record of {what}. It is a \
+                 per-machine file here: to keep the history, archive it with `pact audit \
+                 --export` (or copy it) into a path you do commit.",
+                ctx.state_dir.display()
+            ),
+        };
+    }
     let (ok, warn, detail) = match repo::reach(root, path) {
         repo::Reach::Tracked => (
             true,

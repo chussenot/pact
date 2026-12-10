@@ -321,6 +321,28 @@ fn submodule_checkout_of(submodule_git_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Whether a gitdir's own `config` says `core.bare = true`. The name `.git` alone
+/// cannot tell a bare repo in `<project>/.git` from the inside of a checkout.
+fn is_bare_gitdir(git_dir: &Path) -> bool {
+    let Ok(contents) = std::fs::read_to_string(git_dir.join("config")) else {
+        return false;
+    };
+    let mut in_core = false;
+    for line in contents.lines() {
+        let line = line.trim();
+        if let Some(section) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            in_core = section.eq_ignore_ascii_case("core");
+        } else if in_core {
+            if let Some(v) = line.strip_prefix("bare").map(str::trim_start) {
+                if let Some(v) = v.strip_prefix('=') {
+                    return v.trim().eq_ignore_ascii_case("true");
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Resolve `path` against `base` when relative, and normalise it. Falls back to
 /// the lexical join if the target cannot be canonicalised, so a resolution that
 /// merely crosses a missing directory still produces something usable.
@@ -558,7 +580,7 @@ impl RepoContext {
                 placement: Placement::SubmoduleWorktree,
                 warning: None,
             },
-            (true, Some(main), None) => RepoContext {
+            (true, Some(main), None) if !is_bare_gitdir(&common_dir) => RepoContext {
                 state_dir: main.join(".pact"),
                 shared_root: main.to_path_buf(),
                 git_dir,
@@ -574,7 +596,13 @@ impl RepoContext {
             // worktree of the repo can already find, and which is exactly as
             // per-machine as `.pact/` is meant to be.
             (_, _, None) => RepoContext {
-                state_dir: common_dir.join("pact"),
+                // A bare repo inside a directory named `.git` (worktrunk's layout)
+                // keeps the `<project>/.pact` the name heuristic always chose;
+                // `repo.git` gets `<common>/pact`.
+                state_dir: match common_dir.parent() {
+                    Some(project) if in_a_worktree => project.join(".pact"),
+                    _ => common_dir.join("pact"),
+                },
                 // No main worktree: nothing to point Beads at. `shared_root`
                 // stays this worktree so path handling is unaffected, and
                 // `beads_root` refuses instead of inventing a checkout.
@@ -1140,6 +1168,26 @@ mod tests {
         assert_eq!(ctx.shared_root, checkout);
         assert_eq!(ctx.state_dir, checkout.join(".pact"));
         assert!(ctx.warning.is_none());
+    }
+
+    /// worktrunk's layout: the bare repo IS `<project>/.git`. Named `.git`, but not
+    /// inside a checkout, so there is no main worktree (pact-6tv).
+    #[test]
+    fn a_worktree_of_a_bare_repo_named_dot_git_is_bare_not_main_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let common = base.join("project/.git");
+        let wt = base.join("wt");
+        let gitdir = common.join("worktrees/wt");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(common.join("config"), "[core]\n\tbare = true\n").unwrap();
+        std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+
+        let ctx = RepoContext::resolve(&wt);
+        assert_eq!(ctx.placement, Placement::CommonGitdir);
+        assert_eq!(ctx.state_dir, base.join("project/.pact"));
     }
 
     /// Every malformed form degrades to local state with a warning. None panics:
