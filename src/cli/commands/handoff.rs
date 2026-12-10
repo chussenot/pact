@@ -54,6 +54,8 @@ pub(in crate::cli) fn run_handoff(
     bead: &str,
     confidence: Confidence,
     findings: &str,
+    // `--state --evidence --remaining --accept`, in that order.
+    structured: [Option<String>; 4],
 ) -> Result<()> {
     let root = repo::find_repo_root(cwd)?;
     let agent = identity::resolve_agent(agent_flag)?;
@@ -74,7 +76,15 @@ pub(in crate::cli) fn run_handoff(
         );
     };
 
-    let body = read_findings(findings)?;
+    let body = read_findings(findings, "--findings")?;
+    let [state, evidence, remaining, acceptance] = structured;
+    let read = |v: Option<String>, flag| v.map(|v| read_findings(&v, flag)).transpose();
+    let fields = msg::HandoffFields {
+        state: read(state, "--state")?,
+        evidence: read(evidence, "--evidence")?,
+        remaining: read(remaining, "--remaining")?,
+        acceptance: read(acceptance, "--accept")?,
+    };
     let dependents = snapshot.dependents(bead);
     if dependents.is_empty() {
         // Exit 0, and say why. "Nothing depends on this" is a fact about the plan,
@@ -109,7 +119,7 @@ pub(in crate::cli) fn run_handoff(
                 Confidence::Low => "a lead worth checking, and worth doubting",
             }
         );
-        let record = msg::post_to_thread(&root, &agent, &thread, bead, &subject, &full)?;
+        let record = msg::post_to_thread(&root, &agent, &thread, bead, &subject, &full, &fields)?;
         sent.push(Handed {
             bead: bead.to_string(),
             to_bead: dependent.to_string(),
@@ -132,21 +142,22 @@ pub(in crate::cli) fn run_handoff(
     Ok(())
 }
 
-/// `--findings @path` reads a file; anything else is the text itself.
+/// `--findings @path` (or any structured flag's) reads a file; anything else is
+/// the text itself. `flag` names the flag in an error.
 ///
 /// The same affordance `msg send --body-file` exists for, and for the same
 /// measured reason: quotes, backslashes and aligned tables do not survive a
 /// shell, and a handoff is precisely the kind of content that has all three.
-fn read_findings(arg: &str) -> Result<String> {
+fn read_findings(arg: &str, flag: &str) -> Result<String> {
     let Some(path) = arg.strip_prefix('@') else {
         let trimmed = arg.trim();
         if trimmed.is_empty() {
-            bail!("--findings is empty; a handoff with nothing in it is not a handoff");
+            bail!("{flag} is empty; a handoff with nothing in it is not a handoff");
         }
         return Ok(trimmed.to_string());
     };
     let text = std::fs::read_to_string(path)
-        .map_err(|e| anyhow::anyhow!("reading findings from {path}: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("reading {flag} from {path}: {e}"))?;
     if text.trim().is_empty() {
         bail!("{path} is empty; a handoff with nothing in it is not a handoff");
     }

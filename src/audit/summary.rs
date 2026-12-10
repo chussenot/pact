@@ -322,6 +322,13 @@ pub struct Summary {
     pub models_by_events: BTreeMap<String, usize>,
     #[serde(default)]
     pub model_undeclared: usize,
+    /// How many rows carry each field added in Phase 2, out of the rows it
+    /// applies to. A row without one dates it to a pact that did not record it:
+    /// counted, never a finding, the discipline of `chain_untracked`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub field_coverage: Vec<FieldCoverage>,
+    /// Agents that wrote a `left` row, out of the agents in the window.
+    pub agents_left: usize,
     /// How many events came from each invocation point — a linked worktree's
     /// name, `main`, `outside`, or `unknown` for events written before pact
     /// recorded it at all (pact-ler.1/.2).
@@ -384,6 +391,58 @@ pub struct Summary {
     /// worktrees that have since been removed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub topology_note: Option<String>,
+}
+
+/// One field's coverage: rows carrying it, of the rows it applies to.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct FieldCoverage {
+    pub field: String,
+    pub carried: usize,
+    pub of: usize,
+}
+
+/// Coverage of the fields Phase 2 added, each over the kinds it belongs on.
+/// A field whose kind never occurs in the window is left out: "0 of 0" says
+/// nothing a reader can use.
+fn field_coverage(events: &[(usize, Event)]) -> Vec<FieldCoverage> {
+    type Applies = fn(&Event) -> bool;
+    type Has = fn(&Event) -> bool;
+    let fields: [(&str, Applies, Has); 7] = [
+        ("id", |_| true, |e| e.id.is_some()),
+        ("run", |_| true, |e| e.run.is_some()),
+        ("attempt", |_| true, |e| e.attempt.is_some()),
+        (
+            "expired_at",
+            |e| e.kind == "expired",
+            |e| e.expired_at.is_some(),
+        ),
+        (
+            "holder_bead",
+            |e| e.kind == "refused",
+            |e| e.holder_bead.is_some(),
+        ),
+        ("merged.head", |e| e.kind == "merged", |e| e.head.is_some()),
+        (
+            "merged.verify_command",
+            |e| e.kind == "merged" && e.verify_secs.is_some(),
+            |e| e.verify_command.is_some(),
+        ),
+    ];
+    fields
+        .iter()
+        .filter_map(|(field, applies, has)| {
+            let rows: Vec<&Event> = events
+                .iter()
+                .map(|(_, e)| e)
+                .filter(|e| applies(e))
+                .collect();
+            (!rows.is_empty()).then(|| FieldCoverage {
+                field: field.to_string(),
+                carried: rows.iter().filter(|e| has(e)).count(),
+                of: rows.len(),
+            })
+        })
+        .collect()
 }
 
 fn percentile(sorted: &[i64], p: f64) -> i64 {
@@ -594,6 +653,13 @@ pub fn summary(
         handoff_reads: handoff_reads(repo_root),
         models_by_events,
         model_undeclared,
+        field_coverage: field_coverage(&events),
+        agents_left: events
+            .iter()
+            .filter(|(_, e)| e.kind == "left")
+            .map(|(_, e)| e.agent.as_str())
+            .collect::<BTreeSet<_>>()
+            .len(),
         by_invoked_from,
         by_protocol,
         protocol_unstamped,
@@ -1036,6 +1102,21 @@ pub fn render_summary(s: &Summary) -> String {
         out.push(format!("models by events (declared)  {line}"));
     }
 
+    if !s.field_coverage.is_empty() {
+        let fields: Vec<String> = s
+            .field_coverage
+            .iter()
+            .map(|f| format!("{} {}/{}", f.field, f.carried, f.of))
+            .collect();
+        out.push(String::new());
+        out.push(format!("fields recorded  {}", fields.join(", ")));
+        out.push(format!(
+            "left             {} of {} agent(s) said they were done",
+            s.agents_left,
+            s.agents.len()
+        ));
+    }
+
     out.join("\n")
 }
 
@@ -1043,6 +1124,40 @@ pub fn render_summary(s: &Summary) -> String {
 mod tests {
     use super::*;
     use crate::audit::fixtures::*;
+
+    /// Phase 2: each new field over the rows it belongs on, old rows counted as
+    /// not carrying it, and kinds absent from the window left out.
+    #[test]
+    fn the_summary_counts_rows_predating_each_new_field() {
+        let tmp = with_log(&[
+            &ev("2026-08-11T08:00:00Z", "a", "acquired", "p.rs"),
+            r#"{"at":"2026-08-11T08:00:05Z","agent":"b","kind":"acquired","path":"q.rs","id":"0123456789abcdef","run":"r1","attempt":1}"#,
+            r#"{"at":"2026-08-11T08:00:10Z","agent":"c","kind":"refused","path":"p.rs","holder":"a","holder_bead":"x-1a2"}"#,
+            r#"{"at":"2026-08-11T08:01:00Z","agent":"b","kind":"left","count":1,"unread":0}"#,
+        ]);
+        let s = summary(tmp.path(), None, false).unwrap();
+        let got: Vec<(&str, usize, usize)> = s
+            .field_coverage
+            .iter()
+            .map(|f| (f.field.as_str(), f.carried, f.of))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("id", 1, 4),
+                ("run", 1, 4),
+                ("attempt", 1, 4),
+                ("holder_bead", 1, 1)
+            ]
+        );
+        assert_eq!(s.agents_left, 1);
+        let text = render_summary(&s);
+        assert!(text.contains("fields recorded  id 1/4"), "{text}");
+        assert!(
+            text.contains("1 of 3 agent(s) said they were done"),
+            "{text}"
+        );
+    }
 
     /// pact-1gv.4: the ratio, and the pairs that never got what they asked for.
     #[test]

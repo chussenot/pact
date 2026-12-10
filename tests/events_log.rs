@@ -452,3 +452,49 @@ fn doctor_warns_when_the_event_log_is_ignored_and_is_quiet_when_it_is_not() {
     let fixed = check(root);
     assert_eq!(fixed["warn"], false, "still warning after init: {fixed}");
 }
+
+/// Rows read back from the ledger as JSON values, so a field that is absent
+/// stays distinguishable from one written as null.
+fn ledger_rows(repo: &Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(repo.join(".pact/events.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+#[test]
+fn run_and_attempt_are_stamped_when_declared_and_absent_when_not() {
+    if !have_git() {
+        return;
+    }
+    let tmp = repo();
+    let run = |env: &[(&str, &str)], args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_pact"));
+        cmd.args(args)
+            .current_dir(tmp.path())
+            .env("PACT_AGENT", "w1")
+            .env_remove("PACT_RUN")
+            .env_remove("PACT_ATTEMPT");
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        assert!(cmd.output().unwrap().status.success());
+    };
+    run(&[], &["lease", "acquire", "a.rs", "--note", "x-1: plain"]);
+    run(
+        &[("PACT_RUN", "2026-12-10-auth"), ("PACT_ATTEMPT", "2")],
+        &["lease", "acquire", "b.rs", "--note", "x-2: declared"],
+    );
+    let rows = ledger_rows(tmp.path());
+    let by_path = |p: &str| rows.iter().find(|r| r["path"] == p).unwrap().clone();
+    let plain = by_path("a.rs");
+    assert!(plain.get("run").is_none() && plain.get("attempt").is_none());
+    let declared = by_path("b.rs");
+    assert_eq!(declared["run"], "2026-12-10-auth");
+    assert_eq!(declared["attempt"], 2);
+    // Every row the new binary writes has an id, and no two share one.
+    let ids: std::collections::BTreeSet<_> =
+        rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    assert_eq!(ids.len(), rows.len());
+}

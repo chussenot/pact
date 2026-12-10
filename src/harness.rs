@@ -83,6 +83,24 @@ pub fn model() -> Option<String> {
     declared("PACT_MODEL")
 }
 
+/// The workflow this process belongs to: `PACT_RUN`, when it is a valid run id
+/// (`[A-Za-z0-9._-]{1,64}`), else absent. Declared by the spawner, like the model;
+/// an invalid value is dropped rather than repaired, because a repaired id would
+/// no longer join to what the spawner wrote elsewhere.
+pub fn run() -> Option<String> {
+    declared("PACT_RUN").filter(|r| {
+        r.len() <= 64
+            && r.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    })
+}
+
+/// Which try at its bead this agent is: `PACT_ATTEMPT` as an integer ≥ 1, else
+/// absent. Declared by the spawner; pact cannot count attempts itself.
+pub fn attempt() -> Option<u32> {
+    declared("PACT_ATTEMPT")?.parse().ok().filter(|n| *n >= 1)
+}
+
 /// The harness's identifier for the conversation this process belongs to.
 ///
 /// `PACT_HARNESS_SESSION`, else the harness's own variable, else absent.
@@ -237,6 +255,8 @@ mod tests {
             "PACT_MODEL",
             "PACT_HARNESS_SESSION",
             "PACT_HARNESS_SUBAGENT",
+            "PACT_RUN",
+            "PACT_ATTEMPT",
             "CLAUDECODE",
             "CLAUDE_CODE_SESSION_ID",
         ] {
@@ -254,6 +274,27 @@ mod tests {
             assert_eq!(Attribution::resolve(), Attribution::default());
             assert_eq!(Attribution::default().badge(), None);
         });
+    }
+
+    #[test]
+    fn run_and_attempt_are_declared_and_validated_never_repaired() {
+        with_env(
+            &[("PACT_RUN", "2026-12-10-auth"), ("PACT_ATTEMPT", "2")],
+            || {
+                assert_eq!(run().as_deref(), Some("2026-12-10-auth"));
+                assert_eq!(attempt(), Some(2));
+            },
+        );
+        with_env(&[("PACT_RUN", "has space"), ("PACT_ATTEMPT", "0")], || {
+            assert_eq!(run(), None);
+            assert_eq!(attempt(), None);
+        });
+        let long = "x".repeat(65);
+        with_env(&[("PACT_RUN", &long), ("PACT_ATTEMPT", "two")], || {
+            assert_eq!(run(), None);
+            assert_eq!(attempt(), None);
+        });
+        with_env(&[], || assert_eq!((run(), attempt()), (None, None)));
     }
 
     #[test]

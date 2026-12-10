@@ -55,6 +55,8 @@ fn pact_cmd(repo: &Path, args: &[&str]) -> Command {
         "PACT_MODEL",
         "PACT_HARNESS_SESSION",
         "PACT_HARNESS_SUBAGENT",
+        "PACT_RUN",
+        "PACT_ATTEMPT",
         "CLAUDECODE",
         "CLAUDE_CODE_SESSION_ID",
     ] {
@@ -6730,6 +6732,17 @@ fn wait_blocks_until_the_holder_releases_and_then_acquires() {
         waited.as_secs() < 25,
         "a release must be noticed promptly, not at the holder's TTL: {waited:?}"
     );
+    // One `waited` row for the whole wait, however many retries it took.
+    let rows = rows_of_kind(repo.path(), "waited");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["outcome"], "acquired");
+    assert_eq!(rows[0]["holder"], "holder");
+    assert_eq!(rows[0]["path"], "a.rs");
+    assert!(rows[0]["wait_secs"].as_f64().unwrap() >= 2.0);
+    // D13: the wait names the acquire that ended it.
+    let acquired = rows_of_kind(repo.path(), "acquired");
+    let mine = acquired.iter().rfind(|r| r["agent"] == "waiter").unwrap();
+    assert_eq!(rows[0]["cause"], mine["id"]);
 }
 
 /// A wait that runs out still exits 2 with the refusal it always gave.
@@ -6740,13 +6753,26 @@ fn wait_blocks_until_the_holder_releases_and_then_acquires() {
 #[test]
 fn a_wait_that_times_out_still_exits_2_and_names_the_holder() {
     let repo = init_repo();
-    assert_ok(&pact(repo.path(), "holder", &["lease", "acquire", "a.rs"]));
+    assert_ok(&pact(
+        repo.path(),
+        "holder",
+        &["lease", "acquire", "a.rs", "--note", "x-9a2: busy"],
+    ));
 
     let out = pact(
         repo.path(),
         "waiter",
         &["lease", "acquire", "a.rs", "--wait", "2s"],
     );
+    let rows = rows_of_kind(repo.path(), "waited");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["outcome"], "timed-out");
+    assert!(rows[0].get("cause").is_none(), "no acquire ended it");
+    assert_eq!(rows[0]["holder_bead"], "x-9a2");
+    // The refusals the retries wrote name the holder's bead too.
+    assert!(rows_of_kind(repo.path(), "refused")
+        .iter()
+        .all(|r| r["holder_bead"] == "x-9a2"));
     assert_eq!(
         out.status.code(),
         Some(2),
@@ -7163,6 +7189,16 @@ fn a_verified_batch_merge_appends_one_merged_row_with_each_beads_and_the_verify_
     );
     assert_eq!(row["merge_commits"].as_array().unwrap().len(), 2, "{row}");
     assert!(row["verify_secs"].as_f64().unwrap() >= 0.2, "{row}");
+    // What ran, by program name only, and at which commit it landed.
+    assert_eq!(row["verify_command"], "sleep", "{row}");
+    let last = row["merge_commits"][1].as_str().unwrap();
+    assert!(last.starts_with(row["head"].as_str().unwrap()), "{row}");
+    // D13: written under the mutex, it names the mutex's acquire.
+    let mutex = rows_of_kind(repo.path(), "acquired")
+        .into_iter()
+        .rfind(|r| r["path"] == ".pact/internal/merge-to-master")
+        .unwrap();
+    assert_eq!(row["cause"], mutex["id"], "{row}");
 
     // `--json` carries the same facts.
     let v = json_stdout(&out);
@@ -7210,6 +7246,7 @@ fn merged_rows_record_unverified_up_to_date_and_landed_on_red() {
         ["unverified", "already-up-to-date", "landed-on-red"]
     );
     assert!(rows[0].get("verify_secs").is_none(), "{}", rows[0]);
+    assert!(rows[0].get("verify_command").is_none(), "{}", rows[0]);
     assert!(rows[1]["merge_commits"].as_array().unwrap().is_empty());
     assert!(rows[2]["verify_secs"].is_number(), "{}", rows[2]);
 }
@@ -8098,4 +8135,361 @@ fn audit_reports_how_many_handoffs_were_read_and_which_beads_nobody_read() {
     let text = stdout_of(&audit(false));
     assert!(text.contains("handoffs read  1 of 2"), "{text}");
     assert!(text.contains("nobody read: m-ccc"), "{text}");
+}
+
+// ------------------------------------------------- phase 2: left, read rows
+
+fn rows_of_kind(repo: &Path, kind: &str) -> Vec<serde_json::Value> {
+    events(repo)
+        .into_iter()
+        .filter(|e| e["kind"] == kind)
+        .collect()
+}
+
+#[test]
+fn release_all_writes_one_left_row_with_what_was_freed_and_what_is_unread() {
+    let tmp = init_repo();
+    assert_ok(&pact(
+        tmp.path(),
+        "w1",
+        &["lease", "acquire", "a.rs", "b.rs"],
+    ));
+    assert_ok(&pact(
+        tmp.path(),
+        "w2",
+        &["msg", "send", "--to", "w1", "are you done?"],
+    ));
+    assert_ok(&pact(tmp.path(), "w1", &["lease", "release", "--all"]));
+    let left = rows_of_kind(tmp.path(), "left");
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0]["agent"], "w1");
+    assert_eq!(left[0]["count"], 2);
+    assert_eq!(left[0]["unread"], 1);
+    assert!(left[0].get("path").is_none_or(|p| p.is_null()));
+}
+
+#[test]
+fn a_message_read_twice_writes_one_read_row_and_a_notice_writes_none() {
+    let Some(tmp) = git_repo("read-rows") else {
+        return;
+    };
+    assert_ok(&pact(
+        tmp.path(),
+        "w2",
+        &["msg", "send", "--to", "w1", "the schema moved"],
+    ));
+    let id = json_stdout(&pact(tmp.path(), "w2", &["msg", "sent", "--json"]))[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for _ in 0..2 {
+        assert_ok(&pact(tmp.path(), "w1", &["msg", "read", &id[..8]]));
+    }
+    let reads = rows_of_kind(tmp.path(), "read");
+    assert_eq!(reads.len(), 1, "a repeat read wrote a row: {reads:?}");
+    assert_eq!(reads[0]["agent"], "w1");
+    assert_eq!(
+        reads[0]["message_id"],
+        id.as_str(),
+        "the full id, not the prefix"
+    );
+    assert_eq!(reads[0]["count"], 1);
+
+    // A watch notice is delivered and read, and never becomes a `read` row.
+    std::fs::write(tmp.path().join("n.rs"), "x").unwrap();
+    assert_ok(&pact(tmp.path(), "w1", &["watch", "add", "n.rs"]));
+    assert_ok(&pact(tmp.path(), "w3", &["lease", "acquire", "n.rs"]));
+    std::fs::write(tmp.path().join("n.rs"), "y").unwrap();
+    assert_ok(&pact(tmp.path(), "w3", &["lease", "release", "n.rs"]));
+    let store = std::fs::read_to_string(tmp.path().join(".pact/messages.jsonl")).unwrap();
+    let notice = store
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|r| r["kind"] == "watch-notice")
+        .expect("the release delivered a notice");
+    assert_ok(&pact(
+        tmp.path(),
+        "w1",
+        &["msg", "read", notice["id"].as_str().unwrap()],
+    ));
+    assert_eq!(rows_of_kind(tmp.path(), "read").len(), 1);
+}
+
+#[test]
+fn reading_a_bead_thread_writes_one_read_row_naming_the_thread() {
+    let repo = handoff_repo();
+    assert_ok(&pact(
+        repo.path(),
+        "finisher",
+        &[
+            "handoff",
+            "m-aaa",
+            "--confidence",
+            "high",
+            "--findings",
+            "the parser is done",
+        ],
+    ));
+    for _ in 0..2 {
+        assert_ok(&pact(repo.path(), "w2", &["msg", "thread", "bead:m-bbb"]));
+    }
+    let reads = rows_of_kind(repo.path(), "read");
+    assert_eq!(reads.len(), 1, "{reads:?}");
+    assert_eq!(reads[0]["agent"], "w2");
+    assert_eq!(reads[0]["thread"], "bead:m-bbb");
+    // Nothing on a thread is not a read.
+    assert_ok(&pact(repo.path(), "w2", &["msg", "thread", "bead:none"]));
+    assert_eq!(rows_of_kind(repo.path(), "read").len(), 1);
+}
+
+/// An `expired` row is about the holder, written by whoever swept. The lock does
+/// not record the holder's run or attempt, so the sweeper's must not be stamped.
+#[test]
+fn an_expiry_carries_no_run_or_attempt_of_the_sweeper() {
+    let tmp = init_repo();
+    assert_ok(&pact(
+        tmp.path(),
+        "holder",
+        &["lease", "acquire", "c.rs", "--ttl", "60s"],
+    ));
+    backdate(tmp.path(), "c.rs", 3600);
+    let out = pact_cmd(tmp.path(), &["lease", "ls"])
+        .env("PACT_AGENT", "sweeper")
+        .env("PACT_RUN", "r-sweep")
+        .env("PACT_ATTEMPT", "3")
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    let expired = rows_of_kind(tmp.path(), "expired");
+    assert_eq!(expired.len(), 1, "{expired:?}");
+    assert!(expired[0].get("run").is_none(), "{}", expired[0]);
+    assert!(expired[0].get("attempt").is_none(), "{}", expired[0]);
+    assert!(expired[0]["expired_at"].is_string());
+}
+
+/// D13: a row written because of another names it in `cause`, and only where
+/// the writer knows it — a delivery its release, a takeover its expiry, a
+/// displacement its steal.
+#[test]
+fn rows_caused_by_another_row_name_its_id() {
+    let Some(tmp) = git_repo("rows_caused_by_another_row_name_its_id") else {
+        return;
+    };
+    let repo = tmp.path();
+    assert_ok(&pact(repo, "setup", &["init", "--no-commit"]));
+
+    // A watched file changed under a lease: its release delivers a diff.
+    std::fs::write(repo.join("w.rs"), "a\n").unwrap();
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t.invalid"])
+            .args(args)
+            .current_dir(repo)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    };
+    git(&["add", "w.rs"]);
+    git(&["commit", "-qm", "w"]);
+    assert_ok(&pact(repo, "waiter", &["watch", "add", "w.rs"]));
+    assert_ok(&pact(repo, "holder", &["lease", "acquire", "w.rs"]));
+    std::fs::write(repo.join("w.rs"), "b\n").unwrap();
+    assert_ok(&pact(repo, "holder", &["lease", "release", "w.rs"]));
+    let released = rows_of_kind(repo, "released");
+    let notified = rows_of_kind(repo, "notified");
+    assert_eq!(notified.len(), 1, "{notified:?}");
+    assert_eq!(notified[0]["cause"], released[0]["id"]);
+
+    // A force-release delivers under the displaced holder's name, so the
+    // forcer's run and attempt stay off those rows.
+    assert_ok(&pact(repo, "holder", &["lease", "acquire", "w.rs"]));
+    std::fs::write(repo.join("w.rs"), "c\n").unwrap();
+    let out = pact_cmd(repo, &["lease", "release", "w.rs", "--force"])
+        .env("PACT_AGENT", "forcer")
+        .env("PACT_RUN", "r-force")
+        .env("PACT_ATTEMPT", "2")
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    let forced = rows_of_kind(repo, "force-released");
+    let notified = rows_of_kind(repo, "notified");
+    assert_eq!(notified.len(), 2, "{notified:?}");
+    assert_eq!(notified[1]["cause"], forced[0]["id"]);
+    assert_eq!(
+        forced[0]["run"], "r-force",
+        "the forcer's own row keeps its run"
+    );
+    assert!(notified[1].get("run").is_none(), "{}", notified[1]);
+    assert!(notified[1].get("attempt").is_none(), "{}", notified[1]);
+    // The waiter's two unread notices are not mail: its departure says 0.
+    assert_ok(&pact(repo, "waiter", &["lease", "release", "--all"]));
+    let left = rows_of_kind(repo, "left");
+    assert_eq!(left[0]["unread"], 0, "{left:?}");
+
+    // An expired takeover: `stolen` names the `expired` written just before it.
+    assert_ok(&pact(
+        repo,
+        "dead",
+        &["lease", "acquire", "e.rs", "--ttl", "60s"],
+    ));
+    backdate(repo, "e.rs", 3600);
+    assert_ok(&pact(repo, "next", &["lease", "acquire", "e.rs"]));
+    let expired = rows_of_kind(repo, "expired");
+    let stolen = rows_of_kind(repo, "stolen");
+    assert_eq!(
+        stolen.last().unwrap()["cause"],
+        expired.last().unwrap()["id"]
+    );
+    // The takeover's expiry says when the lease ran out, as a sweep's does.
+    assert!(
+        expired.last().unwrap()["expired_at"].is_string(),
+        "{expired:?}"
+    );
+
+    // A live steal: `displaced` names the `stolen` that caused it.
+    assert_ok(&pact(repo, "live", &["lease", "acquire", "s.rs"]));
+    assert_ok(&pact(
+        repo,
+        "thief",
+        &["lease", "acquire", "s.rs", "--steal"],
+    ));
+    let stolen = rows_of_kind(repo, "stolen");
+    let displaced = rows_of_kind(repo, "displaced");
+    assert_eq!(displaced[0]["cause"], stolen.last().unwrap()["id"]);
+
+    // A row that caused nothing it knows of carries no cause.
+    for row in rows_of_kind(repo, "acquired") {
+        assert!(row.get("cause").is_none(), "{row}");
+    }
+}
+
+/// D12: `--check chain-integrity` recomputes every recorded id. An edited row
+/// is a finding; a row carrying a field this build does not know (a newer
+/// pact's) is counted as unverifiable, never accused.
+#[test]
+fn chain_integrity_recomputes_ids_and_spares_rows_from_a_newer_pact() {
+    let tmp = init_repo();
+    let repo = tmp.path();
+    assert_ok(&pact(repo, "ida", &["lease", "acquire", "x.rs"]));
+    assert_ok(&pact(repo, "ida", &["lease", "release", "x.rs"]));
+    let audit = |repo: &Path| {
+        let out = pact(
+            repo,
+            "a",
+            &["audit", "--check", "chain-integrity", "--json"],
+        );
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let clean = audit(repo);
+    assert_eq!(clean["ids_checked"], 2, "{clean}");
+    assert_eq!(clean["id_breaks"].as_array().unwrap().len(), 0);
+
+    let log = repo.join(".pact/events.jsonl");
+    let text = std::fs::read_to_string(&log).unwrap();
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    // Line 1: a hand edit. Line 2: an unknown field, as a newer pact writes.
+    lines[0] = lines[0].replace("\"x.rs\"", "\"y.rs\"");
+    lines[1] = lines[1].replacen('{', "{\"from_the_future\":1,", 1);
+    std::fs::write(&log, lines.join("\n") + "\n").unwrap();
+
+    let r = audit(repo);
+    let breaks = r["id_breaks"].as_array().unwrap();
+    assert_eq!(breaks.len(), 1, "{r}");
+    assert_eq!(breaks[0]["line"], 1);
+    assert_eq!(r["ids_checked"], 1);
+    assert_eq!(r["ids_unverifiable"], 1);
+}
+
+/// Experiment D: the four structured handoff flags are optional. Given, each is
+/// stored as its own field and rendered into the body; absent, the record is
+/// exactly what `--findings` alone always wrote.
+#[test]
+fn structured_handoff_fields_are_stored_and_rendered_and_optional() {
+    let repo = handoff_repo();
+    std::fs::write(repo.path().join("ev.txt"), "cargo test: 12 passed\n").unwrap();
+    assert_ok(&pact(
+        repo.path(),
+        "finisher",
+        &[
+            "handoff",
+            "m-aaa",
+            "--confidence",
+            "high",
+            "--findings",
+            "parser done",
+            "--state",
+            "branch wt/m-aaa at abc123",
+            "--evidence",
+            "@ev.txt",
+            "--remaining",
+            "error messages",
+            "--accept",
+            "cargo test parser",
+        ],
+    ));
+    let rows: Vec<serde_json::Value> =
+        std::fs::read_to_string(repo.path().join(".pact/messages.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+    let r = rows.iter().find(|r| r["thread"] == "bead:m-bbb").unwrap();
+    assert_eq!(r["handoff_state"], "branch wt/m-aaa at abc123");
+    assert_eq!(r["handoff_evidence"], "cargo test: 12 passed");
+    assert_eq!(r["handoff_remaining"], "error messages");
+    assert_eq!(r["handoff_acceptance"], "cargo test parser");
+    let body = r["body"].as_str().unwrap();
+    assert!(body.contains("parser done"), "{body}");
+    assert!(body.contains("Evidence:\ncargo test: 12 passed"), "{body}");
+
+    // Without them, no field is written.
+    assert_ok(&pact(
+        repo.path(),
+        "finisher",
+        &[
+            "handoff",
+            "m-aaa",
+            "--confidence",
+            "low",
+            "--findings",
+            "plain",
+        ],
+    ));
+    let last: serde_json::Value = serde_json::from_str(
+        std::fs::read_to_string(repo.path().join(".pact/messages.jsonl"))
+            .unwrap()
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(last["body"].as_str().unwrap().contains("plain"), "{last}");
+    for f in [
+        "handoff_state",
+        "handoff_evidence",
+        "handoff_remaining",
+        "handoff_acceptance",
+    ] {
+        assert!(last.get(f).is_none(), "{f} on a plain handoff: {last}");
+    }
+
+    // An empty structured field is refused like an empty --findings.
+    std::fs::write(repo.path().join("empty.txt"), "\n").unwrap();
+    let out = pact(
+        repo.path(),
+        "finisher",
+        &[
+            "handoff",
+            "m-aaa",
+            "--confidence",
+            "low",
+            "--findings",
+            "x",
+            "--remaining",
+            "@empty.txt",
+        ],
+    );
+    assert!(!out.status.success());
+    assert!(stderr_of(&out).contains("empty"), "{}", stderr_of(&out));
 }

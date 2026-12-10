@@ -27,7 +27,7 @@ Study date: 2026-12-10. Code inspected: pact **0.18.0** (`351d0a6`) and recount
 **0.3.0** (`8b0dca1`). Neither default branch carries code past its latest
 tag, so "released" and "current" are the same thing throughout.
 
-**Revised 2026-12-11** after a second inspection of both repositories. Five
+**Revised 2026-12-10** after a second inspection of both repositories. Five
 open questions were decided and three proposals withdrawn: there is no
 `closed` row, no `verified` row and no `pact verify` command, and the plan
 snapshot gains no file lists. The first milestone changes recount only. A
@@ -1213,7 +1213,7 @@ target.
 | A metric leaks into a prompt and gets gamed | Medium | The rule under decision 10 |
 | The harness transcript format drifts | Certain | recount's tolerance contract; `format-notes.md` dates every observation |
 
-### Decided in the 2026-12-11 revision
+### Decided in the 2026-12-10 revision
 
 | Question | Decision | Record |
 |---|---|---|

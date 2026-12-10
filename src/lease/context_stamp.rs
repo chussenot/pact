@@ -188,7 +188,34 @@ pub(super) fn log_event(
     // `stamp_context` fills only what is still `None`, so passing the lock here
     // is what makes the holder win.
     holder: Option<&LeaseInfo>,
-) {
+) -> Option<String> {
+    log_caused(
+        repo_root,
+        agent,
+        kind,
+        path,
+        detail,
+        ttl_secs,
+        content_hash,
+        holder,
+        None,
+    )
+}
+
+/// [`log_event`] for a row whose cause the caller wrote just before (D13).
+/// Returns the new row's `id`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn log_caused(
+    repo_root: &Path,
+    agent: &str,
+    kind: &str,
+    path: &str,
+    detail: Option<String>,
+    ttl_secs: u64,
+    content_hash: Option<String>,
+    holder: Option<&LeaseInfo>,
+    cause: Option<String>,
+) -> Option<String> {
     // Before `detail` is moved into the event. See `Event::bead`.
     let bead = matches!(kind, "acquired" | "stolen" | "renewed" | "released")
         .then(|| detail.as_deref().and_then(crate::beads::bead_id_in))
@@ -247,9 +274,22 @@ pub(super) fn log_event(
             worktree: holder.and_then(|h| h.worktree.clone()),
             harness: holder.and_then(|h| h.harness.clone()),
             model: holder.and_then(|h| h.model.clone()),
+            // When the lease ran out — its last acquire or renew plus its ttl —
+            // because this row's own `at` is whenever somebody swept the lock.
+            expired_at: (kind == "expired")
+                .then(|| holder.and_then(lapse_time))
+                .flatten(),
+            cause,
             ..Default::default()
         },
-    );
+    )
+}
+
+/// `acquired_at + ttl_secs`, the moment a lease lapsed; `None` if the lock's
+/// timestamp does not parse, never a guess.
+fn lapse_time(lease: &LeaseInfo) -> Option<String> {
+    let at = chrono::DateTime::parse_from_rfc3339(&lease.acquired_at).ok()?;
+    Some((at + chrono::Duration::seconds(lease.ttl_secs as i64)).to_rfc3339())
 }
 
 // ---------------------------------------------------------------------------

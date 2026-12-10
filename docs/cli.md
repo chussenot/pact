@@ -61,7 +61,7 @@ pact context set <key> <value>
 pact plan lint <manifest>
 pact plan add <bead> --from <bead> [--depends-on <bead>...]
 pact plan ready
-pact handoff <bead> --confidence <high|medium|low> --findings <text|@file>
+pact handoff <bead> --confidence <high|medium|low> --findings <text|@file> [--state <text|@file>] [--evidence <text|@file>] [--remaining <text|@file>] [--accept <text|@file>]
 pact init [--print] [--no-commit] [--force]
 pact doctor [--fix]
 pact audit [--check <double-win|stale-holds|chain-integrity|commit-correlation|merge-divergence|claim-lease-divergence|retry-storm|silent-contention|topology|gate-order>] [--expect <worktrees|main|any>] [--since <rfc3339|duration>] [--include-annotated] [--compare <path>] [--export <path>] [--allow-main <agent>...] [--strict]
@@ -98,7 +98,9 @@ and `--json` flag.
 **Attribution comes from the environment and has no flags.** `PACT_MODEL`,
 `PACT_HARNESS`, `PACT_HARNESS_SESSION` and `PACT_HARNESS_SUBAGENT` are stamped on
 every event and every message a process writes; a spawner sets them once beside
-`PACT_AGENT` rather than every command repeating them. Each is optional and each
+`PACT_AGENT` rather than every command repeating them. `PACT_RUN` (the workflow,
+`[A-Za-z0-9._-]{1,64}`) and `PACT_ATTEMPT` (which try at the bead, an integer
+≥ 1) are stamped on every event the same way. Each is optional and each
 is absent — never `"unknown"` — when unset. `pact doctor`'s `attribution` check
 prints what this process resolved. See
 [harness-detection.md](harness-detection.md) for what pact reads and what it

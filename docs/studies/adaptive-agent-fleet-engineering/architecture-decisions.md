@@ -9,7 +9,7 @@ audience: contributors
 The decisions behind [the study](../adaptive-agent-fleet-engineering.md),
 section 16. Four statuses:
 
-- **Accepted** — the maintainer's hardening brief of 2026-12-11 states the
+- **Accepted** — the maintainer's hardening brief of 2026-12-10 states the
   decision as one to keep. Nothing is marked accepted on any other ground.
 - **Recommended** — the study's recommendation, not yet confirmed.
 - **Deferred** — recommended in substance, with nothing to build until the
@@ -248,7 +248,7 @@ plan snapshot, the tracker export and the `merged` rows.
 **Reversal.** A fleet that uses no tracker at all. Then a close has no source
 and an explicit `pact` command for it becomes worth its ceremony.
 
-*Revised 2026-12-11: an earlier version had pact write `closed` and `verified`
+*Revised 2026-12-10: an earlier version had pact write `closed` and `verified`
 rows.*
 
 ## D12 — Events get a durable, content-derived id

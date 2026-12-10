@@ -77,13 +77,75 @@ commits, the verdict, and the seconds spent in `--verify`, baseline re-run inclu
 The verdicts are `verified`, `landed-on-red` (the base was already failing and the
 merge added nothing), `unverified` (no `--verify`), `reverted` (verification failed,
 the merge was undone and the mutex kept), `revert-failed` and `already-up-to-date`.
-A merge that fails before landing anything writes no row. `pact merge --json` carries
-the same fields. Every check reads past the row: a kind it does not know is counted in
+A merge that fails before landing anything writes no row — a conflict included,
+which is why the row has no conflict count. It also names the program `--verify`
+ran (`verify_command`, the program only, never its arguments) and the target
+branch's commit as the row is written (`head`). `pact merge --json` carries the
+same fields. Every check reads past the row: a kind it does not know is counted in
 the summary and otherwise ignored.
 
 ```json
 {"at":"2026-12-09T09:14:02+00:00","agent":"c-4","kind":"merged","path":".pact/internal/merge-to-master","detail":"verified: wt/a wt/b into master as 3f2a9c1d0e4b 7a8b9c0d1e2f (verify 41.2s)","merged":[{"branch":"wt/a","bead":"pact-aaa"},{"branch":"wt/b"}],"merge_commits":["3f2a9c1d0e4b…","7a8b9c0d1e2f…"],"verdict":"verified","verify_secs":41.2}
 ```
+
+## Row identity, run and attempt, and the rows that end a wait, a read and a stay
+
+Every row carries an `id` from the first release after 0.18.0 on: 16 hex
+characters, plain FNV-1a 64 over the row's own JSON with `id` and `chain_hash`
+left out. It is computed once, when the row is appended, and the chain hash
+covers it. It is never rewritten or backfilled — `--check chain-integrity`
+recomputes it only to compare — so a trim that renumbers every line leaves every
+id alone. Refer to a row by its id, and by its line number only when it has none.
+
+The same goes for every field and row in this section: 0.18.0 writes none of
+them. A development build made between 0.18.0 and the next release still stamps
+`pact_version: "0.18.0"` on rows that carry them, so tell what a row records by
+the fields it has, never by its `pact_version`.
+
+`run` and `attempt` come from `PACT_RUN` and `PACT_ATTEMPT`, declared by whoever
+spawns the agent, like `PACT_MODEL`. pact never guesses them; an invalid value is
+dropped, not repaired.
+
+Four facts that used to be inferred are now written by the command that knows them:
+
+| Row or field | Written by | Says |
+|---|---|---|
+| `waited` | `lease acquire --wait`, once when the wait ends | `wait_secs`, `outcome` (`acquired` or `timed-out`), `holder`, `holder_bead`. The refusals its retries write are still there; this row says they were one wait |
+| `read` | `msg read`, `msg thread` | the first time an agent opens a message (`message_id`) or a thread (`thread`), with `count`. A repeat read writes nothing; a watch notice never counts; an MCP read never writes |
+| `left` | `lease release --all` | the agent says it is done: `count` released, `unread` mail. Not proof the process exited |
+| `expired_at` on `expired` | the sweep, or the acquire that took the lapsed lease over | when the lease ran out — acquire or renew plus ttl — where the row's own `at` is the sweep |
+| `holder_bead` on `refused` | the refusal | the bead the holder's note names |
+
+The summary counts how many rows carry each new field, out of the rows it belongs
+on, and how many agents said they left:
+
+```
+fields recorded  id 120/412, run 0/412, attempt 0/412, holder_bead 3/5
+left             4 of 9 agent(s) said they were done
+```
+
+A row without a field dates it to a pact that did not record it. That is never a
+finding.
+
+### `cause`: the row that made this one happen
+
+A row carries `cause`, the `id` of another row, only where the process writing it
+knows that row at write time. Nothing infers a cause and writes it back.
+
+| Row | `cause` is the `id` of |
+|---|---|
+| `notified`, `watch-delivery-failed` | the `released` or `force-released` that triggered the delivery |
+| `stolen` taking over a lapsed lease | the `expired` written just before it |
+| `displaced` | the `stolen` that overrode the live claim |
+| `waited` that ended in an acquire | the `acquired` (or `stolen`, `renewed`) that ended it |
+| `merged` | the merge mutex's `acquired`, or its `renewed` when the mutex was still this agent's (after a revert) |
+
+`displaced` points at `stolen`, not the reverse: the steal is written first, on
+purpose (see `double-win`), so it cannot name a row that does not exist yet.
+`waited` points at the acquire for the same reason: the acquire is written first.
+`reclaimed` is not linked to the `acquired` that opened the hold. That row was
+written by another process, and its id is only known after the lock file is, so
+the lock cannot carry it without a second write on every acquire.
 
 ## The checks
 
@@ -158,6 +220,13 @@ This is a different failure mode from a torn append (a truncated final line,
 already covered by `unparseable_lines`): a torn line fails to *parse* at all,
 where a tampered one parses fine and reads as ordinary history unless something
 recomputes its hash.
+
+The same check recomputes every recorded `id` and reports a row whose `id` no
+longer matches its content as an `ID MISMATCH`: the row was edited after it was
+written. Unlike the chain, an id is a property of the row alone, so a trim never
+breaks one. A row is compared only when this build re-serializes it to its exact
+raw line; a row written by a newer pact, carrying fields this build drops on
+parse, is counted as "not checkable here" and never reported.
 
 This is **strictly additive, not a change in what pact trusts**. `owner_of`,
 `actors`, `audit::summary` and every other existing reader still trust every

@@ -372,7 +372,18 @@ fn cap(diff: &str, head: Option<&str>) -> String {
 /// is no fixed point to diff against, so nothing is sent. Silence is the right
 /// answer to "I cannot tell what changed"; a notification saying so would be
 /// noise on every lease taken to create a file.
-pub fn notify_release(repo_root: &Path, holder: &str, released: &str, old_hash: Option<&str>) {
+/// `cause` is the `id` of the `released` or `force-released` row that
+/// triggered this delivery (D13); every row written here carries it.
+pub fn notify_release(
+    repo_root: &Path,
+    holder: &str,
+    released: &str,
+    old_hash: Option<&str>,
+    cause: Option<&str>,
+    // The releaser is not the holder (a force-release): the rows below name the
+    // holder, so they must not carry the releaser's run and attempt.
+    on_behalf: bool,
+) {
     // A reserved key is a NAME, not a file (`lease::is_mutex`). There is no blob
     // at acquire and none at release, so every content branch below returns
     // before it sends anything — and the silence lands on exactly the paths a
@@ -386,7 +397,7 @@ pub fn notify_release(repo_root: &Path, holder: &str, released: &str, old_hash: 
     //
     // What a waiter on a mutex wants is not a diff — it is the fact of release.
     if crate::lease::is_mutex(released) {
-        notify_freed(repo_root, holder, released);
+        notify_freed(repo_root, holder, released, cause, on_behalf);
         return;
     }
     let Some(old_hash) = old_hash else { return };
@@ -458,7 +469,16 @@ pub fn notify_release(repo_root: &Path, holder: &str, released: &str, old_hash: 
         }
     );
 
-    deliver(repo_root, holder, released, &subject, &body, &subscribers);
+    deliver(
+        repo_root,
+        holder,
+        released,
+        &subject,
+        &body,
+        &subscribers,
+        cause,
+        on_behalf,
+    );
 }
 
 /// Tell every subscriber to a reserved key that it is free (pact-bsf).
@@ -472,7 +492,13 @@ pub fn notify_release(repo_root: &Path, holder: &str, released: &str, old_hash: 
 /// acquire. Several may be watching one mutex and only one can win, so the notice
 /// reports a fact rather than issuing an instruction that would be wrong for
 /// everybody but the fastest reader.
-fn notify_freed(repo_root: &Path, holder: &str, released: &str) {
+fn notify_freed(
+    repo_root: &Path,
+    holder: &str,
+    released: &str,
+    cause: Option<&str>,
+    on_behalf: bool,
+) {
     let subscribers = match subscribers_for(repo_root, released, holder) {
         Ok(s) if !s.is_empty() => s,
         _ => return,
@@ -495,7 +521,16 @@ fn notify_freed(repo_root: &Path, holder: &str, released: &str) {
          `pact watch rm {released}` stops it."
     );
 
-    deliver(repo_root, holder, released, &subject, &body, &subscribers);
+    deliver(
+        repo_root,
+        holder,
+        released,
+        &subject,
+        &body,
+        &subscribers,
+        cause,
+        on_behalf,
+    );
 }
 
 /// Send one notice per subscriber, and record each delivery or failure.
@@ -504,6 +539,7 @@ fn notify_freed(repo_root: &Path, holder: &str, released: &str) {
 /// they tag, how they thread, or whether they leave an event behind. Same
 /// infallible-by-signature contract as [`notify_release`]: a release has already
 /// landed by the time anything here runs.
+#[allow(clippy::too_many_arguments)]
 fn deliver(
     repo_root: &Path,
     holder: &str,
@@ -511,6 +547,8 @@ fn deliver(
     subject: &str,
     body: &str,
     subscribers: &[ActiveWatch],
+    cause: Option<&str>,
+    on_behalf: bool,
 ) {
     let about = [released.to_string()];
     // No backend to locate any more (pact-as5.4). Delivery used to begin by finding
@@ -565,6 +603,8 @@ fn deliver(
                         holder_remaining_secs: None,
                         holder_branch: None,
                         holder_worktree: None,
+                        cause: cause.map(str::to_string),
+                        on_behalf,
                         ..Default::default()
                     },
                 );
@@ -575,6 +615,8 @@ fn deliver(
                 released,
                 Some(&sub.agent),
                 &format!("{e:#}"),
+                cause,
+                on_behalf,
             ),
         }
     }
@@ -584,7 +626,15 @@ fn deliver(
 /// merely absent. Never printed: `lease release`'s output contract is fixed,
 /// and a warning on stderr for a best-effort side effect would train agents to
 /// ignore stderr.
-fn log_failure(repo_root: &Path, holder: &str, released: &str, sub: Option<&str>, why: &str) {
+fn log_failure(
+    repo_root: &Path,
+    holder: &str,
+    released: &str,
+    sub: Option<&str>,
+    why: &str,
+    cause: Option<&str>,
+    on_behalf: bool,
+) {
     crate::events::append(
         repo_root,
         &crate::events::Event {
@@ -611,6 +661,8 @@ fn log_failure(repo_root: &Path, holder: &str, released: &str, sub: Option<&str>
             holder_remaining_secs: None,
             holder_branch: None,
             holder_worktree: None,
+            cause: cause.map(str::to_string),
+            on_behalf,
             ..Default::default()
         },
     );
@@ -840,6 +892,8 @@ mod tests {
             "holder",
             "x.rs",
             Some("0000000000000000000000000000000000000000"),
+            None,
+            false,
         );
         // Nothing to assert about delivery — the point is that it returned.
         assert!(active(root).unwrap().len() == 1);
@@ -852,7 +906,7 @@ mod tests {
         let tmp = repo();
         let root = tmp.path();
         add(root, "watcher", "x.rs").unwrap();
-        notify_release(root, "holder", "x.rs", None);
+        notify_release(root, "holder", "x.rs", None, None, false);
         let (records, _) = crate::events::numbered(root).unwrap_or_default();
         assert!(
             records.is_empty(),
@@ -872,7 +926,7 @@ mod tests {
 
         // `None` — exactly what the lock records for a path that is not a file,
         // and precisely the argument that used to return before sending.
-        notify_release(root, "holder", mutex, None);
+        notify_release(root, "holder", mutex, None, None, false);
 
         let inbox = crate::msg::inbox(root, "waiter", false).unwrap();
         assert_eq!(inbox.len(), 1, "the waiter must be told: {inbox:?}");
@@ -905,7 +959,7 @@ mod tests {
         let mutex = ".pact/internal/merge-to-master";
         add(root, "holder", mutex).unwrap();
 
-        notify_release(root, "holder", mutex, None);
+        notify_release(root, "holder", mutex, None, None, false);
         assert!(crate::msg::inbox(root, "holder", false).unwrap().is_empty());
     }
 
@@ -917,7 +971,7 @@ mod tests {
         let root = tmp.path();
         add(root, "waiter", ".beads/").unwrap();
 
-        notify_release(root, "holder", ".beads/", None);
+        notify_release(root, "holder", ".beads/", None, None, false);
         let inbox = crate::msg::inbox(root, "waiter", false).unwrap();
         assert_eq!(inbox.len(), 1, "{inbox:?}");
     }
@@ -929,7 +983,7 @@ mod tests {
         let tmp = repo();
         let root = tmp.path();
         add(root, "watcher", "src/api.rs").unwrap();
-        notify_release(root, "holder", "src/api.rs", None);
+        notify_release(root, "holder", "src/api.rs", None, None, false);
         assert!(crate::msg::inbox(root, "watcher", false)
             .unwrap()
             .is_empty());

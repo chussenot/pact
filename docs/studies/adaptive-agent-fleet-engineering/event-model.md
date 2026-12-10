@@ -13,7 +13,7 @@ Phase 0, which changes recount only
 ([phase-0-implementation-spec.md](phase-0-implementation-spec.md)); the rows
 and fields below are Phase 2.
 
-Revised 2026-12-11: the `closed` and `verified` rows and the `declared` field
+Revised 2026-12-10: the `closed` and `verified` rows and the `declared` field
 are withdrawn, and the `id` format is decided.
 
 Baseline: `Event` in `src/events.rs` and `Record` in `src/msg.rs`, pact 0.18.0.
@@ -108,9 +108,10 @@ Set only where the process writing the row knows the cause.
 | Row | `cause` is the `id` of |
 |---|---|
 | `notified`, `watch-delivery-failed` | the `released` that triggered the delivery |
-| `stolen` | the `displaced` or `expired` row written just before it |
-| `acquired` after a `--wait` | the `waited` row |
-| `reclaimed` | the opening `acquired` of the hold it ended |
+| `stolen` | the `expired` row written just before it (a takeover) |
+| `displaced` | the `stolen` that overrode the live claim — written after it, so the link runs this way |
+| `waited` ending in an acquire | the `acquired` that ended it — written first, so the link runs this way |
+| `reclaimed` | the opening `acquired` of the hold it ended — not written: the lock never learns that id (see `docs/audit.md`) |
 | `merged` | the `acquired` of the merge mutex |
 | `dispatched` with `attempt > 1` | the row that ended the previous attempt (`reclaimed`, `expired`), when the orchestrator passes it |
 

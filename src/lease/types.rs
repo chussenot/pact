@@ -234,6 +234,11 @@ pub struct LeaseInfo {
 pub struct AcquireOutcome {
     pub lease: LeaseInfo,
     pub stolen: bool,
+    /// The `id` of the row this acquire wrote (`acquired`, `renewed` or
+    /// `stolen`), for a row it causes next (D13). `None` if the append failed.
+    /// Internal: not part of `lease acquire --json`, an API agents parse.
+    #[serde(skip)]
+    pub event: Option<String>,
 }
 
 /// What `release` actually did — because until pact-mqw.7 three different things

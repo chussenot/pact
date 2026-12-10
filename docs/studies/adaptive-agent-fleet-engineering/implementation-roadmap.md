@@ -12,10 +12,22 @@ The plan behind [the study](../adaptive-agent-fleet-engineering.md), section
 [metrics-catalog.md](metrics-catalog.md); decisions in
 [architecture-decisions.md](architecture-decisions.md).
 
-Nothing here is implemented. Baseline: pact 0.18.0, recount 0.3.0.
+Baseline: pact 0.18.0, recount 0.3.0. Revised 2026-12-10. The order changed:
+recount first learns to read what pact already writes, and pact gains nothing
+until that is true.
 
-Revised 2026-12-11. The order changed: recount first learns to read what pact
-already writes, and pact gains nothing until that is true.
+**Status, 2026-12-10.** Phases 0 to 2 are implemented on branches under review;
+none is merged or released. Each phase below says what it left out.
+
+| Phase | Repository | Branch | Base |
+|---|---|---|---|
+| 0 and 1 | recount | `feat/phase-1-execution-intelligence` | `master` |
+| 2, recount's side | recount | `feat/phase-2-read-recorded-rows` | the Phase 1 branch |
+| 2 | pact | `feat/phase-2-coordination-instrumentation` | `master` |
+
+No released binary writes or reads the Phase 2 fields yet: pact 0.18.0 and
+recount 0.3.0 are the latest releases, and the versions that carry this work
+are cut after the merges.
 
 ## Shape of the plan
 
@@ -83,6 +95,9 @@ provenance, and two runs can be compared.
 **Expected benefit.** Tokens per verified task (R5) and re-touch rate (X9)
 exist; Experiments C and E can run on recorded history.
 
+**Status.** Implemented except the execution graph, which by its own condition
+waits for a second analysis that needs it.
+
 ## Phase 2 — Coordination instrumentation (pact)
 
 **Goal.** Identity is durable, and the facts recount still has to infer are
@@ -115,6 +130,22 @@ fallback, print which one a finding used; `--event-id`.
 | Done when | On a run made with the new pact, dispatch delay, departure and expiry are derived from recorded rows instead of estimated, and `pact audit` prints how many rows carry each new field. Closure still depends on the tracker's export and token figures on the transcript: Phase 2 does not make those exact |
 
 No task closure row and no `pact verify` are in this phase: see D15 and D17.
+
+**Status.** Implemented except two items:
+
+- **`pact plan dispatch` and the `dispatched` row are deferred** (`pact-892`).
+  Whether dispatch belongs in pact is the open question above, and the first
+  real run on the new pact should show whether the inference is good enough.
+  Until a `dispatched` row exists, recount reports
+  `ready_to_first_observed_activity`, an inference from the bead's first row,
+  and never a dispatch delay. The "done when" above is therefore met for
+  departure and expiry, not for dispatch.
+- **`conflicts` on `merged`** (D17) is not written. `verify_command` and `head`
+  are.
+
+recount reads every field that is written, prefers it to its inference, and
+reads `cause` where the writer records one (step 4 of the event model's
+migration) and the structured handoff fields as presence only (step 5).
 
 ## Phase 3 — Explainable advisory scheduling (pact)
 
