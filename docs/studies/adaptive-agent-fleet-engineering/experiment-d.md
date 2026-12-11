@@ -163,6 +163,42 @@ structured arm four times faster. That is the confound the one-receiver-per-edge
 rule and the paragraph under the measures exist to prevent, and it is why this
 pilot supports no finding.
 
+## First controlled run, 2026-12-11: plan
+
+Bead `pact-8pd`. Written before the first run.
+
+**Workload.** pact-bench `workload-v2` (`c03f73d`), the chain alone: `pb-c01` →
+`pb-c02` → `pb-c03` → `pb-c04` → `pb-c05`, so four edges, each receiver with
+exactly one sender and starting only after it lands. Harness `34313c2`, with
+its task list and plan cut to the five chain beads; cap 1; pact 0.23.0;
+headless workers on `claude-sonnet-5-5`. It departs from the protocol above in
+one way: one agent at a time, not 3–4, because the chain admits no more.
+
+**Arms and assignment.** Per edge, by sender. The only difference is the
+sender's handoff line: arm A asks for `--confidence` and `--findings`; arm B
+adds `--state`, `--evidence`, `--remaining` and `--accept`, each with a
+five-word hint. Arm C (length control) is not run. Ten runs; structured
+senders are `pb-c01` and `pb-c03` in runs 1, 4, 5, 8, 9 and `pb-c02` and
+`pb-c04` in runs 2, 3, 6, 7, 10. Every edge is seen five times in each arm: 20
+edges per arm. Each run records `arm.<sender>` context rows. One dry run first
+(`pb-d00`), to check the measures come out; it is not analysed.
+
+**A ceiling, known in advance.** In the 30 runs of Experiments A and B every
+chain receiver landed verified on its first merge with a free-text handoff:
+120 edges of 120. The primary measure therefore cannot improve here. It can
+only show the structured form doing no worse. What can move, and is named now
+as the deciding secondary: the **receiver's span** (`plan.beads[].span_secs`)
+and the **receiving agent's output tokens**. The prediction to falsify: both
+are lower on structured edges. Also reported: fields filled (compliance) and
+the sender's output tokens, as the cost of writing the handoff.
+
+**Reading.** Per arm, over edges: count landed first-try; median and range of
+receiver span and receiver output tokens. No claim from the primary alone. A
+difference is stated only if the ranges are apart; otherwise the result is "not
+supported on this workload", which changes nothing in the protocol block.
+`sent_to_first_activity_secs` is reported but not compared: here it is the
+merge and the next spawn, not the handoff's form.
+
 ## What would change the protocol block
 
 Only an L4 result: arm B better on the primary measure across at least five
