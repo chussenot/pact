@@ -10,6 +10,36 @@ reasoning a commit subject cannot.
 [conventional commits]: https://www.conventionalcommits.org/
 
 - - -
+## 0.24.0 - 2026-12-11
+#### Features
+- (**protocol**) orchestrators start the first candidate of pact plan next - (107b5c0) - Clement Hussenot
+#### Bug Fixes
+- (**audit**) a merge-mutex row is coordination, not a topology mismatch - (312a2ce) - Clement Hussenot
+#### Documentation
+- (**fleet-patterns**) worktree lifecycle with worktrunk, moved from the study - (d5d6c79) - Clement Hussenot
+- (**study**) gitoxide as a native Git engine, measured, with no migration recommended - (5cfcd89) - Clement Hussenot
+- (**study**) first policy record of the learning loop, decision pending - (1a2860e) - Clement Hussenot
+- (**study**) Experiment D results, structured handoffs not supported on the chain - (0545d8c) - Clement Hussenot
+- (**study**) Experiment D run plan on the pact-bench chain, fixed before the first run - (0624ffc) - Clement Hussenot
+- (**study**) Phase 3A closure record, with the experiments' results and limits - (3c892db) - Clement Hussenot
+- (**study**) worktrunk field run, wt land beside pact merge on one wave - (61ec85a) - Clement Hussenot
+- (**study**) Experiment A results, the knee at four agents on pact-bench - (6b21a5b) - Clement Hussenot
+- (**study**) Experiment B results, plan next 18% shorter on pact-bench - (1dc723e) - Clement Hussenot
+- (**study**) Experiment A protocol on pact-bench, fixed before the first run - (c842deb) - Clement Hussenot
+- (**study**) Experiment B moves to pact-bench workload-v2 before any valid run - (894c95d) - Clement Hussenot
+- (**study**) Experiment B protocol on pact-bench, fixed before the first run - (012a7c0) - Clement Hussenot
+- (**study**) design a baseline-aware verify verdict for wt's pre-merge hook - (b44c1ab) - Clement Hussenot
+#### Miscellaneous Chores
+- (**pact**) coordination log and tracker export - (d085cbb) - Clement Hussenot
+- (**pact**) coordination log and tracker export - (fdf8edb) - Clement Hussenot
+- (**pact**) sync the coordination protocol block - (9d36a60) - Clement Hussenot
+- (**pact**) coordination log and bead interactions for pact-3pi - (3d66c94) - Clement Hussenot
+- (**pact**) coordination log and bead interactions for the worktrunk field run - (9d3d66b) - Clement Hussenot
+- (**pact**) coordination log and bead interactions for the experiments batch - (e6989e6) - Clement Hussenot
+- Add interactions - (eb6d647) - Clement Hussenot
+
+- - -
+
 ## 0.23.0 - 2026-12-11
 #### Features
 - (**audit**) relate each handoff confidence tier to later changes - (e8c537a) - Clement Hussenot
