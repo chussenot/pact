@@ -84,4 +84,48 @@ order, measures and reading rules did not.
 
 ## 6. Results
 
-Pending.
+Run on 2026-12-11, 10:49–11:19 CET, in the protocol's order. All ten runs
+verified 15 of 15 beads; none was excluded or re-run. Total cost $27.38.
+
+| Run | Arm | Makespan (s) | Chain done (s) | Idle slot-s | Output tokens | Cost ($) |
+|---|---|---|---|---|---|---|
+| pb-b01-A | A | 158.6 | 158.6 | 6.9 | 21877 | 3.15 |
+| pb-b02-B | B | 198.2 | 198.3 | 80.1 | 23194 | 2.67 |
+| pb-b03-B | B | 192.5 | 192.5 | 76.2 | 21960 | 2.66 |
+| pb-b04-A | A | 163.0 | 135.0 | 11.0 | 21920 | 2.66 |
+| pb-b05-B | B | 196.8 | 196.8 | 84.2 | 22027 | 2.64 |
+| pb-b06-A | A | 159.0 | 139.1 | 10.9 | 21418 | 2.65 |
+| pb-b07-A | A | 157.6 | 144.6 | 13.0 | 22069 | 2.67 |
+| pb-b08-B | B | 193.1 | 193.1 | 76.4 | 22818 | 2.67 |
+| pb-b09-B | B | 193.4 | 193.4 | 78.4 | 21587 | 2.65 |
+| pb-b10-A | A | 158.5 | 140.3 | 11.0 | 22016 | 2.67 |
+
+| | Arm A median (range) | Arm B median (range) |
+|---|---|---|
+| Makespan | **158.6 s** (157.6–163.0) | **193.4 s** (192.5–198.2) |
+| Chain done | 140.3 s (135.0–158.6) | 193.4 s (192.5–198.3) |
+| Idle slot-seconds | 11.0 (6.9–13.0) | 78.4 (76.2–84.2) |
+| Cost | $2.67 | $2.66 |
+
+**Makespan:** arm A was 34.8 s (18%) shorter at the median. The arms do not
+overlap: A's slowest run (163.0 s) beat B's fastest (192.5 s). An exact two-sided
+Mann–Whitney U over these ten runs gives U = 0, p = 2/252 ≈ 0.008. That describes
+these runs, on this workload. Cost and tokens did not differ: both arms did the
+same work, in a different order.
+
+**Mechanism, from the dispatch order.** Every arm-B run dispatched
+`c01 i01–i07 s01–s03 c02 c03 c04 c05`: once `c01` landed, B started the ten older
+ready beads first. The last three chain beads then ran one after another with one
+slot empty, which is where B's extra ~67 idle slot-seconds come from. Every
+arm-A run started `c02`, `c03` and `c04` at their predecessor's landing,
+interleaved with the independents. Its chain finished 135–159 s into the run, and
+the last shared-file beads filled the second slot. The pilot's confound, the
+t = 0 tie-break, is absent: both arms started `c01` and `i01` at t = 0 in every
+run.
+
+**Reading.** On a plan whose critical path is a chain, and with more independent
+work than the cap absorbs, `pact plan next`'s chain-first choice shortened the
+run by the time the chain would otherwise have spent alone at the end. That is
+the prediction in §1, and it held in all five pairs. This says nothing about
+plans without a dominant chain. There, the two policies can choose the same
+order, as on NicoloBros.
