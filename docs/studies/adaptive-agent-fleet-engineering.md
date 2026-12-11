@@ -1060,6 +1060,10 @@ high-variance and no paper above reports a variance we can borrow. **Recorded**:
 | Confounders | Task coupling (run on two plans: wide-independent and deeply coupled); orchestrator latency; rate limits; model mix |
 | Limitation without `dispatched` | The cap bounds attempts that have acquired. A worker spawned but not yet holding is uncounted, so the realised concurrency can briefly exceed the cap. Report realised concurrency from holds beside the cap set, per arm; a run whose realised value exceeds its cap is evidence for D20's 3B |
 
+**Run, 2026-12-11:** five runs per cap at 1, 2, 4 and 8 on one coupled plan;
+the knee sits at 4. Cap 12 and the wide-independent plan were not run.
+Results and limits: [experiment-a.md](adaptive-agent-fleet-engineering/experiment-a.md).
+
 #### B — Dependency-aware scheduling
 
 | | |
@@ -1072,6 +1076,11 @@ high-variance and no paper above reports a variance we can borrow. **Recorded**:
 | Instrumentation | `plan next`; the orchestrator records which candidate it took. The `dispatched` row is not required (D20): both arms carry the same spawn-to-first-act lag, so it inflates the delay in each without favouring either |
 | Success | Critical path shorter with non-overlapping intervals, verified tasks not lower |
 | Confounders | Plan quality; a hidden dependency the plan omits hurts both arms differently |
+
+**Run, 2026-12-11:** five runs per arm on a plan with a dominant chain;
+`plan next` was 18% shorter, with non-overlapping ranges. An earlier pilot on a
+plan without one was inconclusive. Results and limits:
+[experiment-b.md](adaptive-agent-fleet-engineering/experiment-b.md).
 
 #### C — Progress detection
 

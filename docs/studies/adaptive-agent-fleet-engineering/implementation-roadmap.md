@@ -29,6 +29,12 @@ merged or released; its definition of done also needs a real wave and one run
 each of Experiments A and B, so Phase 3A (below)
 is not complete.
 
+**Status, 2026-12-11 (Phase 3A closed).** Phase 3A is **complete** against its
+definition of done; the [closure record](#phase-3a-closure-record) below gives
+each criterion, the experiments' results and what they do not show. It is
+released in pact 0.23.0 and recount 0.7.0. Phase 3B stays unopened. Phase 4 has
+not started: its work is tracked as recount `recount-e16` and pact `pact-bk9`.
+
 | Phase | Released in | Merged as |
 |---|---|---|
 | 0 and 1 | recount 0.4.0 | recount PRs #19, #21 |
@@ -36,7 +42,7 @@ is not complete.
 | 2 | pact 0.19.0 | pact PR #42 and its predecessors |
 | 1, closure | recount 0.5.0, tagged; release workflow did not publish | recount PR #23 |
 | 2, audit | pact 0.20.0, tagged; release workflow did not publish | pact PR #43 |
-| 3A | — | pact `feat/phase-3a-advisory-scheduling`, recount `feat/policy-in-force` |
+| 3A | pact 0.21.0 to 0.23.0, recount 0.6.0 and 0.7.0 | pact master through `17e6d40`; recount master through `dea0395` |
 
 A development build stamps the version it was cut from, so tell what a row
 records by its fields, never by `pact_version` (`docs/audit.md`).
@@ -290,6 +296,53 @@ throughout, 204 s and 1.23 USD for five verified tasks
 spawn-to-first-lease window was 5–9 s, measured from telemetry. (3) is not met: neither experiment has been run. **Phase 3A is
 not complete.**
 
+#### Phase 3A closure record
+
+2026-12-11. Each "Done when" criterion, as it stands:
+
+| Criterion | State | Evidence |
+|---|---|---|
+| (1) Merged and released | Met | pact 0.23.0, recount 0.7.0; `stalled` and the telemetry join included |
+| (2) One real wave chosen from `plan next`, landed with `merge`, policy reported by recount | Met | `2026-12-10-pvwave` on NicoloBros (above); again on every arm-A run below |
+| (3) Experiments A and B each run once under the revised protocol | Met, with 5 runs per arm | [experiment-a.md](experiment-a.md), [experiment-b.md](experiment-b.md) |
+
+**What the experiments showed**, on pact-bench `workload-v2` (15 beads: a chain
+of 5, 3 sharing a file, 7 independent), every run 15 of 15 verified:
+
+- **B, critical-path dispatch.** `plan next` against oldest-ready-first at cap 2,
+  5 runs per arm: median makespan 158.6 s against 193.4 s, ranges not
+  overlapping. The dispatch logs show the mechanism: oldest-ready-first ran the
+  last three chain beads alone at the end.
+- **A, concurrency cap.** Caps 1, 2, 4, 8, 5 runs each: median verified tasks
+  per hour 178, 321, 477, 446. Throughput stops rising after 4.
+
+**Scope of those findings. They are not general results.**
+
+- One plan, built to have a dominant chain. B says nothing about plans without
+  one: on NicoloBros the two policies chose the same order and the
+  [pilot](experiment-b-pilot.md) was inconclusive.
+- A's knee is this plan's: it cannot fill more than about four slots after the
+  first wave. The study's second plan, wide and independent, was not run.
+- One machine, one model (`claude-sonnet-5-5`), one harness, runs of 2 to 5
+  minutes, where the cold build and the merge verification weigh more than in
+  an hour-long run. At cap 8, eight builds compete for the same CPU.
+- The primary metric, first dispatch to last verified merge, was computed by
+  the harness (`measure.py`), not by recount, which has no makespan figure yet
+  (`recount-e16.1`).
+- recount's `peak_concurrency` read cap + 1 in every Experiment A run, because
+  it counts the orchestrator's merge-mutex hold (`recount-90g`). From worker
+  holds the peak equalled the cap in all 20 runs.
+- Tool time and unattributed time were unknown in these exports; no finding
+  rests on them.
+
+**Reproducing them.** The workload, the harness at the commit each run used,
+and every run's ledger, plan, dispatch log, recount export and derived
+measures are in the pact-bench repository under `runs/` (commit `d55fe08`).
+
+**3B stays unopened.** D20's reopening evidence did not appear: no bead's first
+row was another agent's act, and no experiment needed spawn latency as a
+measurement.
+
 ### Phase 3B — Dispatch-dependent scheduling (not scheduled)
 
 | Would add | Needs |
@@ -314,7 +367,7 @@ recorded result, approved by a person.
 |---|---|---|
 | Recommendations as structured JSON: finding kinds, evidence, proposed `policy.*` change, validation level | `recount/src/cmd/friction.rs` | M |
 | `recount experiment --repo . --id <e>`: group runs by `experiment` and `arm`, compare the metric named in advance and the guardrails | new `recount/src/cmd/experiment.rs` | L |
-| Experiment workload: fixed commit, task list, verify command per task, seeded faults | **a separate repository** — the harness stays outside the two tools it evaluates | L |
+| Experiment workload: fixed commit, task list, verify command per task, seeded faults | **a separate repository** — the harness stays outside the two tools it evaluates. Exists as pact-bench (`pact-2bn.6`), without seeded faults | L, done except faults |
 | Promotion: a human or orchestrator runs `pact context set policy.<name> <value>`; recount never writes | — | — |
 | A page per validated policy: the experiment and its numbers | `docs/studies/` | S each |
 | Dependency-guided attribution over the graph | `recount/src/graph.rs` | L — after Experiment F's harness exists |
@@ -339,10 +392,10 @@ of the loop reads:
 |---|---|---|
 | 1. Observe | ledger, transcripts, git; SigNoz traces and Claude Code tokens per `agent_id` (D21) | a run where telemetry was on from the first spawn |
 | 2. Reconstruct | `recount friction`, per run | runs split by fleet, not by silence: a run today also takes in the orchestrator's interactive work |
-| 3. Bottlenecks | findings by category, `plan next`'s `stalled`, age flags | a concurrency curve: no two comparable runs at different sizes |
+| 3. Bottlenecks | findings by category, `plan next`'s `stalled`, age flags; a concurrency curve on one plan (Experiment A) | the same curve on a wide-independent plan |
 | 4. Hypothesis | written by hand, in the study | — |
 | 5–6. Recommend, validate | `pact context set policy.*` by a person | recommendations as structured JSON |
-| 7–8. Compare, record | — | the experiment workload and `recount experiment` |
+| 7–8. Compare, record | the workload (pact-bench) and its harness; `friction --compare` for two runs | `recount experiment` over arms (`recount-e16.2`) |
 | 9–10. Promote, re-compare | `context` rows keep history and provenance (recount's policy report) | an L4 result |
 
 **First hypothesis on record, level L1–L2.** Across the fleet runs in pact's
