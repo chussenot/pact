@@ -364,7 +364,11 @@ impl AgentChain {
     fn absorb(&mut self, e: &Event) {
         self.harness = e.harness.clone().or_else(|| self.harness.take());
         self.model = e.model.clone().or_else(|| self.model.take());
-        self.branch = e.branch.clone().or_else(|| self.branch.take());
+        // A coordination key says where the agent ran pact, not where it worked:
+        // `wt land` releases the merge mutex from the main checkout (pact-3pi).
+        if !is_coordination_key(e) {
+            self.branch = e.branch.clone().or_else(|| self.branch.take());
+        }
     }
 
     fn is_empty(&self) -> bool {
@@ -615,6 +619,11 @@ pub struct CheckReport {
     /// size of is an exception that stops being read as one.
     #[serde(default)]
     pub topology_allowed_from_main: usize,
+    /// Events on a `.pact/internal/` coordination key, not counted against the
+    /// expectation (pact-3pi): they bind no lease to an edit, and `wt land`
+    /// releases the merge mutex from the main checkout on purpose.
+    #[serde(default)]
+    pub topology_coordination: usize,
 }
 
 impl CheckReport {
@@ -703,6 +712,7 @@ pub fn run_check_strict(
         expected_topology: None,
         topology_unstamped: 0,
         topology_allowed_from_main: 0,
+        topology_coordination: 0,
         merge_divergences: Vec::new(),
         divergence_unhashed: 0,
         claim_divergences: Vec::new(),
@@ -962,6 +972,13 @@ fn attribution_footer(r: &CheckReport, out: &mut Vec<String>) {
     for (agent, chain) in &r.agents {
         out.push(format!("  {agent:<24} {}", chain.render()));
     }
+}
+
+/// A row on a reserved `.pact/internal/` key, such as the merge mutex.
+pub(in crate::audit) fn is_coordination_key(e: &Event) -> bool {
+    e.path
+        .as_deref()
+        .is_some_and(|p| p.starts_with(crate::lease::MUTEX_PREFIX))
 }
 
 /// Each agent's chain, from its own rows. Skips agents that declared nothing, so

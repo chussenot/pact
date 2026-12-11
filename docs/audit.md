@@ -817,6 +817,18 @@ enough to cover where it did not".
 It names identities rather than a number, because "one agent may work from main"
 would pass a run where the wrong one did.
 
+### A coordination key is not a place of work
+
+Rows on a reserved `.pact/internal/` key, such as the merge mutex, are not counted
+against `--expect`, and they do not set the agent's branch in the attribution
+footer. They bind no lease to an edit, and one documented pattern produces them
+from the main checkout on purpose: worktrunk's `land` alias releases the mutex
+from `{{ repo_path }}`, because `wt merge` deletes the agent's worktree in the
+background ([fleet-patterns](fleet-patterns.md#worktree-lifecycle-with-worktrunk)).
+On the first field run each of the 3 `wt land` landings failed the check and
+showed its agent on `main` (`pact-3pi`). The rows set aside are counted in the
+header, like the `--allow-main` exceptions.
+
 ### An expiry describes the holder, not the sweeper
 
 An `expired` row is written by whichever process happens to collect the lapsed

@@ -51,6 +51,10 @@ pub(in crate::audit) fn detect(
     let allowed = expect.allowed_from_main();
     let mut by_point: BTreeMap<String, usize> = BTreeMap::new();
     for (_, e) in events {
+        if crate::audit::is_coordination_key(e) {
+            report.topology_coordination += 1;
+            continue;
+        }
         match e.invoked_from.as_deref() {
             // A declared main-checkout identity is excused, and only from `main`
             // — naming an agent does not license it to act from anywhere else
@@ -91,6 +95,13 @@ pub(in crate::audit) fn scope(r: &CheckReport, out: &mut Vec<String>) {
         out.push(format!(
             "  {} event(s) excused from the main checkout by --allow-main",
             r.topology_allowed_from_main
+        ));
+    }
+    if r.topology_coordination > 0 {
+        out.push(format!(
+            "  {} event(s) on a .pact/internal/ coordination key not counted: they bind no \
+             lease to an edit",
+            r.topology_coordination
         ));
     }
 }
@@ -282,6 +293,53 @@ mod tests {
         assert_eq!(r.findings(), 0, "{:?}", r.topology_mismatches);
         assert_eq!(r.topology_allowed_from_main, 1);
         assert!(render_check(&r).contains("excused from the main checkout"));
+    }
+
+    /// pact-3pi: `wt land` releases the merge mutex from the main checkout on purpose,
+    /// because `wt merge` deletes the agent's worktree in the background. That row binds
+    /// no lease to an edit, so it neither fails `--expect worktrees` nor moves the agent
+    /// to `main` in the attribution footer. It is counted, like every exception.
+    #[test]
+    fn a_merge_mutex_release_from_main_is_coordination_not_a_mismatch() {
+        let branch =
+            |line: String, b: &str| line.replacen('{', &format!(r#"{{"branch":"{b}","#), 1);
+        let mutex = ".pact/internal/merge-to-main";
+        let tmp = with_log(&[
+            &branch(
+                ev_from(
+                    "2026-08-01T10:00:00Z",
+                    "agent-a",
+                    "acquired",
+                    "a.rs",
+                    "wt-a",
+                ),
+                "agent-a",
+            ),
+            &branch(
+                ev_from(
+                    "2026-08-01T10:01:00Z",
+                    "agent-a",
+                    "released",
+                    "a.rs",
+                    "wt-a",
+                ),
+                "agent-a",
+            ),
+            &branch(
+                ev_from("2026-08-01T10:02:00Z", "agent-a", "acquired", mutex, "wt-a"),
+                "agent-a",
+            ),
+            &branch(
+                ev_from("2026-08-01T10:03:00Z", "agent-a", "released", mutex, "main"),
+                "main",
+            ),
+        ]);
+        let check = Check::parse("topology", Some("worktrees"), &[]).unwrap();
+        let r = run_check(tmp.path(), check, None, false).unwrap();
+        assert_eq!(r.findings(), 0, "{:?}", r.topology_mismatches);
+        assert_eq!(r.topology_coordination, 2);
+        assert_eq!(r.agents["agent-a"].branch.as_deref(), Some("agent-a"));
+        assert!(render_check(&r).contains("coordination key not counted"));
     }
 
     /// Naming an identity excuses it from `main` ONLY. It is not a licence to act from
