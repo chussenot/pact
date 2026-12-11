@@ -10,6 +10,15 @@ reasoning a commit subject cannot.
 [conventional commits]: https://www.conventionalcommits.org/
 
 - - -
+## 0.23.0 - 2026-12-11
+#### Features
+- (**audit**) relate each handoff confidence tier to later changes - (e8c537a) - Clement Hussenot
+#### Miscellaneous Chores
+- (**pact**) coordination log - (9ccb8ec) - Clement Hussenot
+- Update cargo - (36c3cf9) - Clement Hussenot
+
+- - -
+
 ## 0.22.1 - 2026-12-11
 #### Bug Fixes
 - (**study**) one cargo target dir per checkout in the Experiment B pilot harness - (ae87855) - Clement Hussenot
