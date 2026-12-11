@@ -96,7 +96,12 @@ leaving 95 of 165 beads outside the plan. See [plan.md](plan.md).
 
 **When a slot frees, ask `pact plan next --manifest <plan>`.** It ranks the ready set
 — critical path first, then oldest — and puts last any bead whose declared files are
-under a live lease, naming the holder. Take the first candidate with an empty `held`,
+under a live lease, naming the holder. When two candidates tie on both, the bead id
+decides, and the later one says so (`tied with <id> on chain and age: ordered by
+id`): that order is not a judgement, so overrule it freely. With `--manifest` it
+also lists paths leased under a bead whose entry does not name them (`held outside
+the manifest`, `--json`'s `outside_manifest`): often legitimate — a contract change
+reaches its callers — but invisible to the plan unless said (`pact-whf`). Take the first candidate with an empty `held`,
 or overrule it: the ranking is advice, and what you did instead is visible in the
 ledger. Record the run's thresholds before the first spawn, so the ranking, `plan
 ready` and `doctor` can report against them and recount can say which policy was in
@@ -260,6 +265,8 @@ and which did not. A count, never a verdict.
 ### What pact cannot tell you
 
 `pact merge` notes on stderr a merged bead that has dependents and left no handoff,
+and so does `pact lease release --all` for the beads its holds' notes name — the
+worker who has the findings is told, not only the orchestrator (`pact-804`). Both
 because on 2026-12-08 `.pact/read/` was empty in both repositories: nothing
 recorded that any handoff was read. The `pact audit` summary now prints
 `handoffs read N of M` (see [audit.md](audit.md)).
@@ -307,8 +314,15 @@ PACT_AGENT=agent-03 \
 BEADS_ACTOR=agent-03 \
 PACT_HARNESS=claude-code \
 PACT_MODEL=sonnet-4-6 \
-  claude -p "$PROMPT"
+  claude -p "$PROMPT" \
+    --settings '{"includeCoAuthoredBy":false,"attribution":{"commit":"","pr":""}}'
 ```
+
+The `--settings` line is there because headless `claude -p` adds a
+`Co-Authored-By` trailer to the commits it makes by default, and a worker cannot
+take it off afterwards: the protocol forbids `--amend`. In one fleet run three of
+four worker commits carried it; the fourth, spawned with that setting, did not
+(`pact-fw5`). Leave it out if your repository wants the trailer.
 
 Two of these are new, and the argument for them is the argument for `BEADS_ACTOR`:
 **the spawner is the only party that knows, at the only moment the knowledge is

@@ -48,7 +48,7 @@ pact lease release --all
 pact lease sweep [<path>...] [--suspect | --holder <agent> [--reason <text>]]
 pact merge <branch> [--verify <command>] [--ttl <duration>] [--allow-dirty]
 pact msg send (--to <agent>... | --to-owner-of <path>...) [--thread <id>] [--subject <text>] [--skip <agent>...] (<body> | --body-file <path|->)
-pact msg inbox [--unread-only] [--full] [--include-watch | --watch-only]
+pact msg inbox [--unread-only] [--full] [--include-watch | --watch-only] [--wait <DURATION>]
 pact msg sent
 pact msg read <id>
 pact msg thread <key> [--brief]
@@ -214,6 +214,7 @@ every other command promises; in human mode it prints the path it wrote. See
 | 3 | **RETIRED in 0.9.0.** Formerly "Beads backend unavailable". No command raises it — never reuse it for a new meaning, because wrappers in the field still branch on it |
 | 4 | not in a git repository |
 | 5 | usage error — unknown subcommand, bad or missing flag value |
+| 6 | `pact msg inbox --wait` ran out of time with no unread message |
 
 **3 is retired, not repurposed.** Until 0.9.0 every
 `pact msg` command located and ran a Beads CLI first, so exit 3 was the routine

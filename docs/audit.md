@@ -80,8 +80,10 @@ the merge was undone and the mutex kept), `revert-failed` and `already-up-to-dat
 A merge that fails before landing anything writes no row — a conflict included,
 which is why the row has no conflict count. It also names the program `--verify`
 ran (`verify_command`, the program only, never its arguments) and the target
-branch's commit as the row is written (`head`). `pact merge --json` carries the
-same fields. Every check reads past the row: a kind it does not know is counted in
+branch's commit as the row is written (`head`). When verification fails, it names
+the failing tests: `failing_after`, and `failing_before` for the base when the red
+path re-ran it — at most 20 names each, then `+N more`, and in the `detail` too, so
+`pact log` shows them. `pact merge --json` carries the same fields. Every check reads past the row: a kind it does not know is counted in
 the summary and otherwise ignored.
 
 ```json
@@ -320,13 +322,15 @@ having — 111 distinct heads across the run, and 59 of 62 agents saw more than 
 - **An uncovered commit** — a commit touching a path with no hold covering
   its author date at all: work done with no lease, which the whole protocol
   exists to prevent. Scoped to paths that were leased at *some* point in the
-  window audited — a path nobody has ever leased is a different question
-  ("is this file even under pact's protocol") this check does not try to
-  answer, since most of a real repository is never leased at any given
-  moment and flagging all of it would be pure noise. The cost is real: in one
-  fleet run an agent edited and committed a file it never leased, and because
-  nobody else ever leased it either, the check said nothing (`pact-0vv`).
-  `--json`'s `uncovered_commits`.
+  window audited, **plus every path of a commit signed with a `Pact-Agent`
+  trailer**. An unsigned commit to a path nobody ever leased stays out: most
+  of a real repository is never leased at any given moment, and flagging all
+  of it would be pure noise. A signed one is in: its agent worked under the
+  protocol, and a file it never leased is the worst case — in one fleet run an
+  agent committed a file nobody ever leased, and the check, scoped to leased
+  paths only, said nothing (`pact-0vv`). Coordination state (`.pact/`,
+  `.beads/`) is never brought in by a signature alone, since it is committed
+  without a lease by design. `--json`'s `uncovered_commits`.
 - **A cross-held commit** — a commit that fell inside a hold, but a hold held by
   a **different agent** than the one that made the commit. A finding, and a
   louder one than an uncovered commit: committing where nobody held the path
@@ -1246,6 +1250,12 @@ A summary with no context says so, in those terms, every time:
 
 That line is not a nag about an unset option. It is the honest statement of what
 the rest of the report can and cannot support.
+
+Which context is in force: the last value of each key, read from the whole log
+rather than only `--since` (a policy set at the start of a run still applies three
+hours later). When the rows in the window carry run ids (`PACT_RUN`), only context
+rows of those runs count, so a key an earlier run set is not reported as this
+run's (`pact-0za`). A log with no run ids keeps last-wins over every row.
 
 [arkanoid]: https://github.com/chussenot/arkanoid
 

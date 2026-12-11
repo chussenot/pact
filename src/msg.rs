@@ -958,6 +958,14 @@ pub fn inbox(repo_root: &Path, agent: &str, unread_only: bool) -> Result<Vec<Mes
     Ok(messages)
 }
 
+/// `agent`'s unread messages, without the queue-depth observation [`inbox`]
+/// records: `msg inbox --wait` asks this once per poll (pact-f40).
+pub fn unread(repo_root: &Path, agent: &str) -> Result<Vec<Message>> {
+    let mut messages = all(repo_root, Some(agent))?;
+    messages.retain(|m| m.to == agent && !m.read);
+    Ok(messages)
+}
+
 /// Messages `agent` sent, newest first, and whether they were read.
 pub fn sent(repo_root: &Path, agent: &str) -> Result<Vec<Message>> {
     let mut messages = all(repo_root, None)?;

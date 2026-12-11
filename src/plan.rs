@@ -1031,6 +1031,44 @@ pub struct Next {
     pub policy: crate::events::Policies,
     /// What could not be evaluated, for the whole answer.
     pub missing: Vec<String>,
+    /// Paths leased under a bead whose manifest entry does not list them
+    /// (pact-whf). Often legitimate — a contract change reaches its callers —
+    /// but invisible to the plan unless said. Empty without `--manifest`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outside_manifest: Vec<OutsideManifest>,
+}
+
+/// One path an agent leased under a bead whose manifest entry does not cover it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OutsideManifest {
+    pub bead: String,
+    pub path: String,
+    pub agent: String,
+}
+
+/// Every `acquired` row naming a bead that `manifest` lists, on a path none of
+/// that bead's files covers. First occurrence of each bead and path, in log order.
+fn outside_manifest(
+    rows: &[crate::events::Event],
+    manifest: &BTreeMap<String, Vec<String>>,
+) -> Vec<OutsideManifest> {
+    let mut seen = BTreeSet::new();
+    rows.iter()
+        .filter(|r| {
+            r.kind == "acquired" && !crate::lease::is_mutex(r.path.as_deref().unwrap_or(""))
+        })
+        .filter_map(|r| {
+            let (bead, path) = (r.bead.as_deref()?, r.path.as_deref()?);
+            let files = manifest.get(bead)?;
+            (!files.iter().any(|f| overlaps(f, path)) && seen.insert((bead, path))).then(|| {
+                OutsideManifest {
+                    bead: bead.to_string(),
+                    path: path.to_string(),
+                    agent: r.agent.clone(),
+                }
+            })
+        })
+        .collect()
 }
 
 /// Everything `rank` reads. Built by [`next`]; a test builds it by hand.
@@ -1221,14 +1259,24 @@ pub fn rank(input: &NextInput) -> Next {
             }
         })
         .collect();
-    candidates.sort_by(|a, b| {
-        let is_held = |c: &Candidate| c.held.as_ref().is_some_and(|h| !h.is_empty());
-        is_held(a)
-            .cmp(&is_held(b))
-            .then(b.chain.cmp(&a.chain))
-            .then(b.ready_secs.cmp(&a.ready_secs))
-            .then(a.bead.cmp(&b.bead))
-    });
+    let is_held = |c: &Candidate| c.held.as_ref().is_some_and(|h| !h.is_empty());
+    let key = |c: &Candidate| {
+        (
+            is_held(c),
+            std::cmp::Reverse(c.chain),
+            std::cmp::Reverse(c.ready_secs),
+        )
+    };
+    candidates.sort_by(|a, b| key(a).cmp(&key(b)).then(a.bead.cmp(&b.bead)));
+    // pact-1jl: an order that fell to the id must not read like a judgement.
+    for i in 1..candidates.len() {
+        if key(&candidates[i]) == key(&candidates[i - 1]) {
+            let prev = candidates[i - 1].bead.clone();
+            candidates[i]
+                .reasons
+                .push(format!("tied with {prev} on chain and age: ordered by id"));
+        }
+    }
     for (i, c) in candidates.iter_mut().enumerate() {
         c.rank = i + 1;
         if let (Some(slots), Some(cap)) = (slots, input.policy.concurrency_cap.parsed) {
@@ -1294,6 +1342,7 @@ pub fn rank(input: &NextInput) -> Next {
         slots,
         policy: input.policy.clone(),
         missing,
+        outside_manifest: Vec::new(),
     }
 }
 
@@ -1373,6 +1422,7 @@ pub fn next(repo_root: &Path, manifest: Option<&Path>, limit: Option<usize>) -> 
             )
         }
     };
+    let outside = manifest.as_ref().map(|m| outside_manifest(&rows, m));
     let mut out = rank(&NextInput {
         edges,
         landed,
@@ -1388,6 +1438,7 @@ pub fn next(repo_root: &Path, manifest: Option<&Path>, limit: Option<usize>) -> 
     if let Some(n) = limit {
         out.candidates.truncate(n);
     }
+    out.outside_manifest = outside.unwrap_or_default();
     Ok(out)
 }
 
@@ -1412,6 +1463,17 @@ pub fn render_next(n: &Next) -> String {
             n.blocked
                 .iter()
                 .map(|b| format!("  {}  waits on {}", b.bead, b.blocked_by.join(", "))),
+        );
+    }
+    if !n.outside_manifest.is_empty() {
+        out.push(format!(
+            "held outside the manifest ({}): leased under a bead whose entry does not list the path",
+            n.outside_manifest.len()
+        ));
+        out.extend(
+            n.outside_manifest
+                .iter()
+                .map(|o| format!("  {}  {}  by {}", o.bead, o.path, o.agent)),
         );
     }
     if !n.stalled.is_empty() {
@@ -2003,6 +2065,29 @@ mod tests {
             let ranks: Vec<usize> = n.candidates.iter().map(|c| c.rank).collect();
             assert_eq!(ranks, (1..=want.len()).collect::<Vec<_>>(), "{why}");
         }
+    }
+
+    /// pact-1jl: the later of two tied candidates says the id decided; an order
+    /// decided by chain or age says nothing of the kind.
+    #[test]
+    fn a_tie_broken_by_id_says_so_on_the_later_candidate() {
+        let tied = |n: &Next, i: usize| {
+            n.candidates[i]
+                .reasons
+                .iter()
+                .any(|r| r.starts_with("tied with"))
+        };
+        let n = rank(&input(vec![sr("y", 60), sr("x", 60)]));
+        assert!(!tied(&n, 0));
+        assert!(
+            n.candidates[1]
+                .reasons
+                .contains(&"tied with x on chain and age: ordered by id".to_string()),
+            "{:?}",
+            n.candidates[1].reasons
+        );
+        let n = rank(&input(vec![sr("d", 10), sr("x", 900)]));
+        assert!(!tied(&n, 0) && !tied(&n, 1));
     }
 
     #[test]

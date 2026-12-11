@@ -1879,6 +1879,49 @@ fn escape_sequences_in_a_message_body_never_reach_the_terminal() {
 /// context switch had no way to see how stale it was without running `msg
 /// read` first. `WHEN` reuses `pact log`'s own `since()` formatter ("Xs/Xm
 /// ago"), not a new mechanism — `Message.created_at` was already there.
+/// pact-f40: `inbox --wait` blocks inside the command until an unread message
+/// arrives, and exits 6 when none does.
+#[test]
+fn msg_inbox_wait_returns_on_arrival_and_exits_6_on_silence() {
+    let tmp = init_repo();
+    let r = tmp.path().to_path_buf();
+    let t = std::time::Instant::now();
+    let out = pact(&r, "orch", &["msg", "inbox", "--wait", "1s"]);
+    assert_eq!(out.status.code(), Some(6), "{}", stderr_of(&out));
+    assert!(t.elapsed() >= std::time::Duration::from_secs(1));
+
+    let sender = {
+        let r = r.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            assert_ok(&pact(
+                &r,
+                "w1",
+                &["msg", "send", "--to", "orch", "need a decision"],
+            ));
+        })
+    };
+    let t = std::time::Instant::now();
+    let out = pact(&r, "orch", &["msg", "inbox", "--wait", "30s", "--json"]);
+    sender.join().unwrap();
+    assert_ok(&out);
+    assert!(
+        t.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        t.elapsed()
+    );
+    assert!(
+        stdout_of(&out).contains("need a decision"),
+        "{}",
+        stdout_of(&out)
+    );
+
+    // Already unread: no wait at all.
+    let t = std::time::Instant::now();
+    assert_ok(&pact(&r, "orch", &["msg", "inbox", "--wait", "30s"]));
+    assert!(t.elapsed() < std::time::Duration::from_secs(2));
+}
+
 #[test]
 fn msg_inbox_shows_a_when_column() {
     let Some(tmp) = bd_repo("msg_inbox_shows_a_when_column") else {
@@ -6466,6 +6509,43 @@ fn fix_narrows_an_ignore_rule_that_would_lose_the_logs() {
 /// A context row is an event like any other: it lands in the same log, under the
 /// same chain hash. That is the point — a policy kept somewhere else is a policy
 /// that will not be there when someone audits the run two months later.
+/// pact-0za: a key an earlier run set is not this run's context. Audit scopes
+/// the context to the runs its window holds.
+#[test]
+fn audit_context_is_scoped_to_the_runs_in_the_window() {
+    let tmp = init_repo();
+    let run = |r: &str, args: &[&str]| {
+        assert_ok(
+            &pact_cmd(tmp.path(), args)
+                .env("PACT_AGENT", "orch")
+                .env("PACT_RUN", r)
+                .output()
+                .unwrap(),
+        )
+    };
+    run("r1", &["context", "set", "note", "earlier fleet"]);
+    run("r1", &["context", "set", "scheduler", "waves"]);
+    run("r1", &["lease", "acquire", "b.rs"]);
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    run("r2", &["context", "set", "scheduler", "serial"]);
+    run("r2", &["lease", "acquire", "a.rs"]);
+
+    // Both runs in the window: both contribute, last wins.
+    let v = json_stdout(&pact(tmp.path(), "orch", &["audit", "--json"]));
+    assert_eq!(v["context"]["scheduler"], "serial", "{v}");
+    assert_eq!(v["context"]["note"], "earlier fleet", "{v}");
+
+    // Only r2's rows in the window: r1's note is not in force.
+    let v = json_stdout(&pact(
+        tmp.path(),
+        "orch",
+        &["audit", "--since", "2s", "--json"],
+    ));
+    assert_eq!(v["events"], 1, "{v}");
+    assert!(v["context"].get("note").is_none(), "{v}");
+    assert_eq!(v["context"]["scheduler"], "serial", "{v}");
+}
+
 #[test]
 fn context_set_appends_a_chained_event() {
     let tmp = init_repo();
@@ -7219,6 +7299,51 @@ fn a_verified_batch_merge_appends_one_merged_row_with_each_beads_and_the_verify_
     assert!(line.contains("verified"), "{line}");
 }
 
+/// pact-nbk: pact's own mutex rows dirty `.pact/events.jsonl` before the merge,
+/// and a branch that committed the ledger used to be refused by git ("local
+/// changes would be overwritten"), with no merged row.
+#[test]
+fn a_branch_that_changed_the_ledger_merges_and_keeps_every_row() {
+    let repo = merge_fixture();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(repo.path())
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "git {args:?}: {}", stderr_of(&out));
+    };
+    git(&["add", ".pact/events.jsonl"]);
+    git(&["commit", "-qm", "ledger"]);
+    git(&["checkout", "-q", "-b", "orch-log", "master"]);
+    let ledger = repo.path().join(".pact/events.jsonl");
+    let branch_row = r#"{"at":"2026-12-01T10:02:00+00:00","agent":"w2","kind":"acquired","path":"x.txt","ttl_secs":60}"#;
+    let mut text = std::fs::read_to_string(&ledger).unwrap();
+    text.push_str(branch_row);
+    text.push('\n');
+    std::fs::write(&ledger, text).unwrap();
+    git(&["commit", "-qam", "coordination log"]);
+    git(&["checkout", "-q", "master"]);
+
+    let out = pact(
+        repo.path(),
+        "merger",
+        &["merge", "orch-log", "--verify", "true"],
+    );
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let rows = merged_rows(repo.path());
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["verdict"], "verified");
+    let text = std::fs::read_to_string(&ledger).unwrap();
+    assert_eq!(text.matches(branch_row).count(), 1, "{text}");
+    let kinds: Vec<String> = events(repo.path())
+        .iter()
+        .filter(|e| e["path"] == ".pact/internal/merge-to-master")
+        .map(|e| e["kind"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(kinds, ["acquired", "merged", "released"]);
+}
+
 #[test]
 fn merged_rows_record_unverified_up_to_date_and_landed_on_red() {
     let repo = merge_fixture();
@@ -7249,6 +7374,19 @@ fn merged_rows_record_unverified_up_to_date_and_landed_on_red() {
     assert!(rows[0].get("verify_command").is_none(), "{}", rows[0]);
     assert!(rows[1]["merge_commits"].as_array().unwrap().is_empty());
     assert!(rows[2]["verify_secs"].is_number(), "{}", rows[2]);
+    // pact-15d: which test, not only how many — on the row, its detail and stderr.
+    assert_eq!(rows[2]["failing_before"][0], "t::x", "{}", rows[2]);
+    assert_eq!(rows[2]["failing_after"][0], "t::x", "{}", rows[2]);
+    assert!(
+        rows[2]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("failing before: t::x"),
+        "{}",
+        rows[2]
+    );
+    assert!(stderr_of(&out).contains("\n  t::x"), "{}", stderr_of(&out));
+    assert!(rows[0].get("failing_after").is_none(), "{}", rows[0]);
 }
 
 #[test]
@@ -8034,6 +8172,46 @@ fn next_json(repo: &Path, args: &[&str]) -> serde_json::Value {
     serde_json::from_str(&stdout_of(&out)).unwrap()
 }
 
+/// pact-whf: a path leased under a bead whose manifest entry does not list it is
+/// reported; the in-manifest hold beside it is not.
+#[test]
+fn plan_next_reports_a_hold_outside_its_beads_manifest_entry() {
+    let repo = init_repo();
+    let r = repo.path();
+    std::fs::write(
+        r.join("plan.jsonl"),
+        "{\"id\":\"pact-aaa\",\"wave\":0,\"files\":[\"a.rs\"],\"depends_on\":[]}\n",
+    )
+    .unwrap();
+    assert_ok(&pact(
+        r,
+        "w1",
+        &[
+            "lease",
+            "acquire",
+            "a.rs",
+            "z.rs",
+            "--note",
+            "pact-aaa: contract change",
+        ],
+    ));
+    let v = next_json(r, &["--manifest", "plan.jsonl"]);
+    assert_eq!(
+        v["outside_manifest"],
+        serde_json::json!([{ "bead": "pact-aaa", "path": "z.rs", "agent": "w1" }]),
+        "{v}"
+    );
+    let human = stdout_of(&pact(
+        r,
+        "orch",
+        &["plan", "next", "--manifest", "plan.jsonl"],
+    ));
+    assert!(human.contains("held outside the manifest (1)"), "{human}");
+    assert!(human.contains("pact-aaa  z.rs  by w1"), "{human}");
+    // Without a manifest there is nothing to compare against.
+    assert!(next_json(r, &[]).get("outside_manifest").is_none());
+}
+
 /// A bead that started, released everything and never landed is invisible to
 /// the ranking (it has a row) and to in-flight (no lease): `stalled` names it,
 /// with its declared attempt against `policy.retry-max`.
@@ -8321,6 +8499,62 @@ fn plan_ready_flags_ages_past_the_policy_thresholds() {
 
 /// pact-6di.10: a merged bead with dependents and no handoff is named on stderr
 /// and in `--json`; the exit code is untouched, and a handoff silences it.
+/// pact-804: the worker holds the findings, so its last act — `lease release
+/// --all` — says what the merge says to the orchestrator; with a handoff, nothing.
+#[test]
+fn release_all_tells_the_worker_its_bead_has_dependents_and_no_handoff() {
+    let repo = merge_fixture();
+    std::fs::write(
+        repo.path().join(".pact/plan.jsonl"),
+        "{\"id\":\"pact-aaa\",\"wave\":0,\"files\":[\"a.rs\"],\"depends_on\":[]}\n\
+         {\"id\":\"pact-bbb\",\"wave\":1,\"files\":[\"b.rs\"],\"depends_on\":[\"pact-aaa\"]}\n",
+    )
+    .unwrap();
+    assert_ok(&pact(
+        repo.path(),
+        "planner",
+        &["plan", "lint", ".pact/plan.jsonl"],
+    ));
+    let hold = |agent: &str, bead: &str| {
+        assert_ok(&pact(
+            repo.path(),
+            agent,
+            &[
+                "lease",
+                "acquire",
+                "a.rs",
+                "--note",
+                &format!("{bead}: work"),
+            ],
+        ));
+        let out = pact(repo.path(), agent, &["lease", "release", "--all"]);
+        assert!(out.status.success(), "{}", stderr_of(&out));
+        stderr_of(&out)
+    };
+    let err = hold("w1", "pact-aaa");
+    assert!(
+        err.contains("pact-aaa has dependents (pact-bbb) and no handoff"),
+        "{err}"
+    );
+    assert!(err.contains("pact handoff pact-aaa --confidence"), "{err}");
+    // A bead with no dependents says nothing.
+    assert!(!hold("w2", "pact-bbb").contains("no handoff"));
+    // With a handoff on record, nothing either.
+    assert_ok(&pact(
+        repo.path(),
+        "w1",
+        &[
+            "handoff",
+            "pact-aaa",
+            "--confidence",
+            "low",
+            "--findings",
+            "x",
+        ],
+    ));
+    assert!(!hold("w1", "pact-aaa").contains("no handoff"));
+}
+
 #[test]
 fn merge_says_when_a_merged_bead_with_dependents_left_no_handoff() {
     let repo = merge_fixture();

@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use std::path::Path;
 
 use crate::cli::util::{age_of, one_line, since, table};
-use crate::cli::MsgAction;
+use crate::cli::{MsgAction, NOTHING_ARRIVED, USAGE_ERROR};
 use crate::lease::human_secs;
 use crate::{agents, events, identity, lease, msg, output, repo};
 
@@ -216,6 +216,7 @@ pub(in crate::cli) fn run_msg(
             full,
             include_watch,
             watch_only,
+            wait,
         } => {
             let view = if watch_only {
                 msg::WatchView::Only
@@ -224,6 +225,11 @@ pub(in crate::cli) fn run_msg(
             } else {
                 msg::WatchView::Authored
             };
+            if let Some(wait) = wait {
+                let budget = crate::lease::parse_ttl(&wait)
+                    .map_err(|e| output::exit_with(USAGE_ERROR, e.to_string()))?;
+                wait_for_unread(&root, &agent, view, budget)?;
+            }
             let messages = msg::inbox(&root, &agent, unread_only)?;
             // `--json` is never coalesced: a machine can group for itself, and
             // collapsing nine deliveries into one entry would cost it their ids.
@@ -717,6 +723,39 @@ fn render_brief(messages: &[&msg::Message]) -> String {
         .collect::<Vec<_>>()
         .join("\n---\n")
 }
+
+/// Block until `agent` has an unread message of the kinds `view` shows, or
+/// `budget_secs` pass (pact-f40). Inside the command, like `lease acquire --wait`:
+/// an orchestrator otherwise has only a polling loop of its own turns.
+///
+/// Reads the store every [`INBOX_POLL`], never faster than `lease acquire
+/// --wait`'s one-second floor, and records no queue-depth observation per read.
+fn wait_for_unread(root: &Path, agent: &str, view: msg::WatchView, budget_secs: u64) -> Result<()> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(budget_secs);
+    loop {
+        let arrived = msg::unread(root, agent)?.iter().any(|m| match view {
+            msg::WatchView::Authored => !m.notice,
+            msg::WatchView::Include => true,
+            msg::WatchView::Only => m.notice,
+        });
+        if arrived {
+            return Ok(());
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(output::exit_with(
+                NOTHING_ARRIVED,
+                format!(
+                    "no unread message for {agent} within {}",
+                    human_secs(budget_secs as i64)
+                ),
+            ));
+        }
+        std::thread::sleep(INBOX_POLL.min(left));
+    }
+}
+
+const INBOX_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[cfg(test)]
 mod tests {

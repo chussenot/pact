@@ -121,6 +121,12 @@ pub struct MergeOutcome {
     /// `pact.beads.exec` rule in docs/telemetry.md); absent without `--verify`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verify_command: Option<String>,
+    /// The tests the base already failed, when a red verify re-ran it, and the
+    /// tests failing after the merge (pact-15d). At most [`FAILING_LISTED`] each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub failing_before: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub failing_after: Vec<String>,
     /// The id of the mutex's `acquired` row, for the `merged` row's `cause`.
     /// Ledger only: not part of `pact merge --json`.
     #[serde(skip)]
@@ -148,14 +154,18 @@ fn handoff_gaps(repo_root: &Path, o: &MergeOutcome) -> Vec<HandoffGap> {
     if o.already_up_to_date || o.merge_commits.is_empty() {
         return Vec::new();
     }
+    gaps_for(repo_root, o.merged.iter().filter_map(|m| m.bead.as_deref()))
+}
+
+/// Of `beads`, those the plan gives dependents and that left no handoff. Empty
+/// without a plan. Shared by `merge` and `lease release --all` (pact-804).
+pub fn gaps_for<'a>(repo_root: &Path, beads: impl Iterator<Item = &'a str>) -> Vec<HandoffGap> {
     let Some(plan) = crate::plan::snapshot(repo_root) else {
         return Vec::new();
     };
     let sent = crate::msg::handed_off_beads(repo_root);
     let mut seen = BTreeSet::new();
-    o.merged
-        .iter()
-        .filter_map(|m| m.bead.as_deref())
+    beads
         .filter(|b| !sent.contains(*b) && seen.insert(*b))
         .filter_map(|b| {
             let dependents: Vec<String> =
@@ -170,7 +180,12 @@ fn handoff_gaps(repo_root: &Path, o: &MergeOutcome) -> Vec<HandoffGap> {
 
 /// Say so, on stderr, when a merged bead has dependents and left no handoff.
 pub fn warn_if_no_handoff(o: &MergeOutcome) {
-    for g in &o.handoff_missing {
+    warn_gaps(&o.handoff_missing);
+}
+
+/// One stderr note per gap, naming the exact `pact handoff` command.
+pub fn warn_gaps(gaps: &[HandoffGap]) {
+    for g in gaps {
         output::warn(&format!(
             "note: {} has dependents ({}) and no handoff — `pact handoff {} --confidence \
              high|medium|low --findings \"...\"`",
@@ -232,7 +247,7 @@ fn git(repo_root: &Path, args: &[&str]) -> Result<(bool, String, String)> {
 /// merges.
 const COORDINATION_PREFIXES: [&str; 3] = [".pact/", ".beads/", ".harness/"];
 
-fn is_coordination_state(path: &str) -> bool {
+pub(crate) fn is_coordination_state(path: &str) -> bool {
     COORDINATION_PREFIXES.iter().any(|p| path.starts_with(p))
 }
 
@@ -314,6 +329,87 @@ fn restore_coordination_state(saved: Vec<(PathBuf, Vec<u8>)>) {
             ));
         }
     }
+}
+
+/// The rows appended to a dirty coordination log since `HEAD`, set aside so
+/// `git merge` can take a branch that changed the same file (pact-nbk).
+///
+/// pact's own mutex rows dirty `.pact/events.jsonl` before every merge, and git
+/// refuses to merge a branch that touched a file with local changes. The log is
+/// append-only, so the working copy is `HEAD`'s version plus a tail: restore
+/// `HEAD`'s version, merge, and append the tail back when this is dropped. A file
+/// that is not `HEAD` plus a tail is left alone, and git decides as before.
+struct SetAside(Vec<(PathBuf, Vec<u8>)>);
+
+impl SetAside {
+    fn take(repo_root: &Path) -> Self {
+        let Ok((_, stdout, _)) = git(
+            repo_root,
+            &["status", "--porcelain", "--untracked-files=no"],
+        ) else {
+            return Self(Vec::new());
+        };
+        let tails = stdout
+            .lines()
+            .map(porcelain_path)
+            .filter(|p| is_coordination_state(p))
+            .filter_map(|p| {
+                let full = repo_root.join(p);
+                let ours = std::fs::read(&full).ok()?;
+                let head = std::process::Command::new("git")
+                    .args(["show", &format!("HEAD:{p}")])
+                    .current_dir(repo_root)
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())?
+                    .stdout;
+                let tail = ours.strip_prefix(head.as_slice())?.to_vec();
+                std::fs::write(&full, &head).ok()?;
+                Some((full, tail))
+            })
+            .collect();
+        Self(tails)
+    }
+}
+
+impl Drop for SetAside {
+    /// Append each tail back, skipping lines the merged file already has: the
+    /// branch may have committed the same rows.
+    fn drop(&mut self) {
+        for (path, tail) in self.0.drain(..) {
+            let mut now = std::fs::read(&path).unwrap_or_default();
+            let have: BTreeSet<&[u8]> = now.split(|b| *b == b'\n').collect();
+            let missing: Vec<u8> = tail
+                .split_inclusive(|b| *b == b'\n')
+                .filter(|l| !have.contains(l.strip_suffix(b"\n").unwrap_or(l)))
+                .flatten()
+                .copied()
+                .collect();
+            if !now.is_empty() && !now.ends_with(b"\n") && !missing.is_empty() {
+                now.push(b'\n');
+            }
+            now.extend(missing);
+            if std::fs::write(&path, now).is_err() {
+                output::warn(&format!(
+                    "note: could not put back the rows appended to {} during the merge",
+                    path.display()
+                ));
+            }
+        }
+    }
+}
+
+/// The most failing-test names a merged row carries per list: a suite that is
+/// red everywhere must not turn one ledger row into a test report.
+pub const FAILING_LISTED: usize = 20;
+
+/// The first [`FAILING_LISTED`] names, and a `+N more` marker for the rest.
+fn bounded(names: &BTreeSet<String>) -> Vec<String> {
+    let mut v: Vec<String> = names.iter().take(FAILING_LISTED).cloned().collect();
+    if names.len() > FAILING_LISTED {
+        v.push(format!("+{} more", names.len() - FAILING_LISTED));
+    }
+    v
 }
 
 /// One run of the verification command.
@@ -557,6 +653,8 @@ pub fn merge(
         verified: None,
         verdict: String::new(),
         verify_secs: None,
+        failing_before: Vec::new(),
+        failing_after: Vec::new(),
         verify_command: verify.and_then(program_name),
         cause: None,
     };
@@ -625,6 +723,15 @@ fn record_merged(repo_root: &Path, o: &MergeOutcome) {
     if let Some(s) = o.verify_secs {
         detail.push_str(&format!(" (verify {s}s)"));
     }
+    for (label, names) in [
+        ("failing before", &o.failing_before),
+        ("failing after", &o.failing_after),
+    ] {
+        if !names.is_empty() {
+            detail.push_str(&format!("; {label}: {}", names.join(", ")));
+        }
+    }
+    let names = |v: &Vec<String>| (!v.is_empty()).then(|| v.clone());
     events::append(
         repo_root,
         &events::Event {
@@ -637,6 +744,8 @@ fn record_merged(repo_root: &Path, o: &MergeOutcome) {
             merge_commits: Some(o.merge_commits.clone()),
             verdict: Some(o.verdict.clone()),
             verify_secs: o.verify_secs,
+            failing_before: names(&o.failing_before),
+            failing_after: names(&o.failing_after),
             verify_command: o.verify_command.clone(),
             cause: o.cause.clone(),
             // The target branch's commit as the row is written: the last merge
@@ -675,6 +784,8 @@ fn merge_while_held(
     // replaces — lands one audited merge and loses that.
     let mut landed_any = false;
     for branch in branches {
+        // Dropped at the end of this iteration, after the commit or the abort.
+        let _tails = SetAside::take(repo_root);
         // `--no-commit` is not a style choice: it is the only way a trailer
         // reaches a merge commit, because `git merge` has no `--trailer`.
         // `--no-ff` keeps the merge commit itself, which carries the attribution.
@@ -811,7 +922,9 @@ fn merge_while_held(
     };
     if let Some(base) = &baseline {
         add_verify_secs(outcome, base);
+        outcome.failing_before = bounded(&base.failures);
     }
+    outcome.failing_after = bounded(&post.failures);
     restore_coordination_state(saved);
 
     if let Some(base) = &baseline {
@@ -836,8 +949,9 @@ fn merge_while_held(
                          added no new failure, so it was landed rather than reverted. \
                          {} test(s) are failing and none of them are yours. The mutex is \
                          released. Somebody still has to fix {into} — check whether a bead \
-                         already exists for it before filing another.",
-                        base.failures.len()
+                         already exists for it before filing another.\n  {}",
+                        base.failures.len(),
+                        outcome.failing_before.join("\n  ")
                     ));
                     return Ok(());
                 }

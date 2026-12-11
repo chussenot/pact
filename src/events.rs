@@ -369,6 +369,13 @@ pub struct Event {
     /// baseline re-run included. Absent when none ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify_secs: Option<f64>,
+    /// `kind: "merged"` only — the tests the base failed before this merge, when
+    /// the red path re-ran it, and the tests failing after it (pact-15d). At most
+    /// [`crate::merge::FAILING_LISTED`] names each; absent when none were named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failing_before: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failing_after: Option<Vec<String>>,
     /// The git branch this event was written from — the ref shortname, never a
     /// path (pact-c3y).
     ///

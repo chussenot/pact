@@ -659,6 +659,11 @@ pub(crate) enum MsgAction {
         /// Only `pact watch` notices — what changed under you while you worked.
         #[arg(long)]
         watch_only: bool,
+        /// Block until an unread message (of the kinds shown) arrives, up to this
+        /// long (`90s`, `10m`), then list as usual. Exits 6 if none arrived. The
+        /// wait happens inside this command, so an orchestrator need not poll.
+        #[arg(long, value_name = "DURATION")]
+        wait: Option<String>,
     },
     /// List messages you sent, newest first, and whether they were read.
     Sent,
@@ -697,6 +702,8 @@ pub(crate) enum MsgAction {
 /// message text, so leaving the collision documented-but-real would have made
 /// that instruction unfollowable.
 const USAGE_ERROR: i32 = 5;
+/// `msg inbox --wait` ran out of time with no unread message (pact-f40).
+const NOTHING_ARRIVED: i32 = 6;
 
 /// clap's verdict, as an exit code plus the argv *shape* that stands in for a
 /// subcommand name we never got to parse.

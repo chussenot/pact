@@ -87,7 +87,9 @@ pub(in crate::audit) struct Loaded {
     /// is the policy in force three hours later, and dropping it because it falls
     /// outside the window would leave a report showing behaviour with the
     /// constraints stripped off — precisely the reading this records exist to
-    /// prevent (see [`crate::events::CONTEXT_KIND`]).
+    /// prevent (see [`crate::events::CONTEXT_KIND`]). **Filtered by run** instead:
+    /// when the audited rows carry run ids, only context rows of those runs count
+    /// (pact-0za).
     pub(in crate::audit) context: std::collections::BTreeMap<String, String>,
 }
 
@@ -149,7 +151,11 @@ pub(in crate::audit) fn load(
     // Computed from `all`, before the window and the annotation filter below:
     // see `Loaded::context` for why a policy outside `--since` is still the
     // policy that was in force.
-    let context = crate::events::active_context(&all);
+    let context_rows: Vec<(usize, Event)> = all
+        .iter()
+        .filter(|(_, e)| e.kind == crate::events::CONTEXT_KIND)
+        .cloned()
+        .collect();
 
     let mut excluded = 0;
     let events: Vec<(usize, Event)> = all
@@ -178,6 +184,23 @@ pub(in crate::audit) fn load(
             Some(cut) => parse_at(&e.at).map(|t| t >= cut).unwrap_or(false),
         })
         .collect();
+
+    // pact-0za: when the window's rows name runs, only those runs' context is in
+    // force — a key an earlier run set is not this run's policy. A ledger with no
+    // run ids keeps last-wins over the whole log, as before.
+    let runs: BTreeSet<&str> = events
+        .iter()
+        .filter_map(|(_, e)| e.run.as_deref())
+        .collect();
+    let context = if runs.is_empty() {
+        crate::events::active_context(&context_rows)
+    } else {
+        let scoped: Vec<(usize, Event)> = context_rows
+            .into_iter()
+            .filter(|(_, e)| e.run.as_deref().is_some_and(|r| runs.contains(r)))
+            .collect();
+        crate::events::active_context(&scoped)
+    };
 
     Ok(Loaded {
         context,

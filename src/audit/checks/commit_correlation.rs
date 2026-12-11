@@ -69,10 +69,12 @@ pub struct ConcurrentWrite {
 /// `Check::CommitCorrelation`: a commit touching a path with no hold covering
 /// its author date at all — work done with no lease, the thing the whole
 /// protocol exists to prevent. Scoped to paths that were leased at *some*
-/// point in the window audited; a path nobody has ever leased is a different
-/// question ("is this file even under pact's protocol") that this check does
-/// not try to answer, since most of a real repository is never leased at any
-/// given moment and flagging all of it would be pure noise.
+/// point in the window audited, plus every path of a commit an agent signed
+/// with `Pact-Agent` (pact-0vv): that agent worked under the protocol, so a
+/// file it never leased is the worst case. An unsigned commit to a path nobody
+/// ever leased stays out — most of a real repository is never leased, and
+/// flagging all of it would be pure noise. Coordination state (`.pact/`,
+/// `.beads/`) is never in scope through a signature alone.
 #[derive(Debug, Clone, Serialize)]
 pub struct UncoveredCommit {
     pub path: String,
@@ -314,11 +316,18 @@ fn correlate_commits(
                 })
             })
             .collect();
-        // Never leased, directly or through a directory: out of scope.
-        if windows.is_empty() {
+        // Never leased, directly or through a directory: out of scope, unless an
+        // agent signed the commit (pact-0vv) — then it worked under the protocol
+        // and a path it never leased is the worst case, not noise. Coordination
+        // state is committed without a lease by design.
+        let never_leased = windows.is_empty();
+        if never_leased && crate::merge::is_coordination_state(path) {
             continue;
         }
         for c in touches {
+            if never_leased && c.pact_agent.is_none() {
+                continue;
+            }
             // Every hold spanning this commit, with WHO held it — the second half
             // is what `covered` used to throw away.
             let covering: Vec<&HoldWindow> = windows
@@ -1059,11 +1068,11 @@ mod tests {
         assert_eq!(r.uncovered_commits.len(), 1, "{:?}", r.uncovered_commits);
     }
 
-    /// A path nobody ever leased is a different question this check does not
-    /// try to answer — most of a real repository is never leased at any
-    /// given moment, and flagging all of it would be pure noise.
+    /// An UNSIGNED commit to a path nobody ever leased is out of scope — most of
+    /// a real repository is never leased at any given moment, and flagging all
+    /// of it would be pure noise. A signed one is not: see the next test.
     #[test]
-    fn a_commit_to_a_never_leased_path_is_never_flagged() {
+    fn an_unsigned_commit_to_a_never_leased_path_is_not_flagged() {
         let tmp = with_git_log(&[
             &ev("2026-08-01T10:00:00Z", "agent-a", "acquired", "a.rs"),
             &ev("2026-08-01T10:02:00Z", "agent-a", "released", "a.rs"),
@@ -1075,6 +1084,38 @@ mod tests {
         let r = run_check(tmp.path(), Check::CommitCorrelation, None, false).unwrap();
         assert_eq!(r.findings(), 0);
         assert!(r.uncovered_commits.is_empty());
+    }
+
+    /// pact-0vv: an agent that signed its commit worked under the protocol, so a
+    /// path it never leased is the worst case and is reported. Coordination state
+    /// it commits without a lease is not.
+    #[test]
+    fn a_signed_commit_to_a_never_leased_path_is_uncovered() {
+        let tmp = with_git_log(&[
+            &ev("2026-08-01T10:00:00Z", "agent-a", "acquired", "a.rs"),
+            &ev("2026-08-01T10:02:00Z", "agent-a", "released", "a.rs"),
+        ]);
+        git_commit_as(tmp.path(), "a.rs", "2026-08-01T10:01:00+00:00", "agent-a");
+        git_commit_as(
+            tmp.path(),
+            "src/repo.rs",
+            "2026-08-01T10:01:30+00:00",
+            "agent-a",
+        );
+        git_commit_as(
+            tmp.path(),
+            ".beads/issues.jsonl",
+            "2026-08-01T10:03:00+00:00",
+            "orch",
+        );
+
+        let r = run_check(tmp.path(), Check::CommitCorrelation, None, false).unwrap();
+        let paths: Vec<&str> = r
+            .uncovered_commits
+            .iter()
+            .map(|u| u.path.as_str())
+            .collect();
+        assert_eq!(paths, ["src/repo.rs"]);
     }
 
     /// `with_log`'s `.git` is a bare directory, not a real repository — the

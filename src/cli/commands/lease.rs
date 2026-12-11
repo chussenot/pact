@@ -326,7 +326,20 @@ pub(in crate::cli) fn run_lease(
         LeaseAction::Release { path, force, all } => {
             let agent = identity::resolve_agent(agent_flag)?;
             if all {
+                // The beads these holds were for, read before they are gone: the
+                // worker who holds the findings is told, not only the merger
+                // (pact-804).
+                let notes: Vec<String> = lease::peek(&root, true)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|e| e.lease.agent == agent)
+                    .filter_map(|e| e.lease.note)
+                    .collect();
                 let released = lease::release_all(&root, &agent)?;
+                crate::merge::warn_gaps(&crate::merge::gaps_for(
+                    &root,
+                    notes.iter().filter_map(|n| crate::beads::bead_id_in(n)),
+                ));
                 for p in &released {
                     if let Some(note) = unread_on_release(msg::about_path(&root, p), p, &agent) {
                         output::warn(&note);

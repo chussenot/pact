@@ -128,7 +128,9 @@ this protocol whenever you touch shared files or hand off work to others.
   Before the first spawn, record the run's constraints with `pact context set`;
   after an interruption, `pact lease sweep` before you re-dispatch (`--holder
   <agent>` for one you stopped); and merge finished branches together —
-  `pact plan ready` lists them.
+  `pact plan ready` lists them. While workers run, wait for their questions with
+  `pact msg inbox --wait <dur>` (exit 6: nothing arrived), not a loop of your own
+  turns: a worker's question that sits unread until it exits is never answered.
 - **Ownership, and its one carve-out, stated together**: lease every file you
   edit that another agent might also touch, and release it when done. The
   single exception is a file that is yours alone by assignment (your own
