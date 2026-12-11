@@ -536,12 +536,54 @@ git log -1 --format='%h %s %(trailers:key=Pact-Agent)' master   # the probe comm
 pact lease ls        # nothing held: the alias released the mutex from this checkout
 ```
 
+## Field run, 2026-12-11
+
+`pact-02v.1`, on real worktrunk 0.84.0 and pact 0.23.0. One wave of six
+independent pact-bench beads, all spawned at once with `wt spawn`, each in its
+own worktree, with a human-approved copy of [`.config/wt.toml`](../../.config/wt.toml)
+(no mise/mbx: the warm hook is plain `cargo test --no-run`). Three agents landed
+their own branch with `wt land`; the orchestrator landed the other three with
+`pact merge --verify` from the main checkout, then `wt remove`. Workers were
+headless `claude -p` on `claude-sonnet-5-5`, prompt on stdin.
+
+| | `wt land` (pb-i01, i03, i05) | `pact merge --verify` (pb-i02, i04, i06) |
+|---|---|---|
+| Landed | 3 of 3, rebased, fast-forward | 3 of 3, `--no-ff` merge commits |
+| Mutex hold | 0.17 s, 0.99 s, 0.62 s | 0.93 s, 0.96 s, 0.98 s (includes the verify) |
+| Waits on the mutex | none | none |
+| Worktree removed | by `wt merge` | by `wt remove`, `pre-remove` guard passed |
+
+The whole wave, first spawn to last landing, took 24 s and cost $1.25. Checked:
+
+- **Every landed commit carries a `Pact-Agent` trailer** (9 of 9, including the
+  orchestrator's merge commits), and `--check commit-correlation` is clean: every
+  attributed commit was made by an agent that held the path.
+- **No lease outlived its worktree:** `pact lease ls` was empty at the end; every
+  agent released before landing, as the prompt asked.
+- **Identity reached every agent:** `wt spawn` set `PACT_AGENT`, and each lease
+  recorded the agent's own branch and worktree.
+- **`--check topology --expect worktrees` reports a mismatch it should not:** 3
+  events, one per `wt land`. They are the `land` alias releasing the merge mutex
+  from `{{ repo_path }}`, which it does on purpose (see step 2). The audit also
+  names those three agents on branch `main`, from their last row. Filed as
+  `pact-3pi`.
+
+**What this run cannot show.** The landings never contended: the agents finished
+seconds apart on a trivial workload, so there were no mutex waits and no
+fast-forward retries, and the merge-wait comparison is between two uncontended
+paths. Contention needs a workload whose agents finish together, which is
+Experiment A's cap-8 regime.
+
+A first attempt at 12:42 ended in under ten seconds, when every worker hit the
+account's usage limit. It landed nothing. The leases were swept as `reclaimed`
+and the worktrees removed before the re-run.
+
 ## Follow-ups
 
 | Bead | What |
 |---|---|
 | `pact-02v` | epic: worktrunk as the lifecycle layer for worktree fleets |
-| `pact-02v.1` | field run: one wave on real worktrunk (`wt switch -x` spawns, the committed `.config/wt.toml`, `wt land` side by side with `pact merge`); measure merge wait and audit cleanliness |
+| `pact-02v.1` | field run: one wave on real worktrunk (`wt switch -x` spawns, the committed `.config/wt.toml`, `wt land` side by side with `pact merge`); measure merge wait and audit cleanliness | — done: [Field run, 2026-12-11](#field-run-2026-12-11)
 | `pact-02v.2` | move the composition into [fleet-patterns.md](../fleet-patterns.md) once the field run is clean (blocked by `pact-02v.1`) |
 | `pact-02v.3` | design spike: expose `pact merge --verify`'s "did this add a failure" as a command a `pre-merge` hook can call — done: [worktrunk-baseline-verdict.md](worktrunk-baseline-verdict.md) |
 | `pact-02v.7` | build that command, `pact verify --against <rev> -- <command>`, if `pact-02v.1` lands with `wt land` (blocked by `pact-02v.1`) |
@@ -559,4 +601,5 @@ under it, because none is specific to worktrunk:
 | `pact-37o` | audit.md's `prepare-commit-msg` hook gains `--if-exists doNothing` |
 | `pact-3tg` | a same-identity re-acquire from a different worktree: refuse with exit 2 or report in `audit`, and correct leases.md's "indistinguishable" |
 | `pact-f4p` | `pact init` commits the `.gitattributes` it writes; today it writes the `merge=union` rule and leaves the file untracked |
+| `pact-3pi` | `--check topology` counts the `land` alias's mutex release from the main checkout as a mismatch (found by the field run) |
 | `pact-56w` | a commit authored in the same second as its `acquire` is reported uncovered: `w.open <= c.at` compares a nanosecond hold bound with a whole-second git date, even when the commit is inside the hold's own recorded HEAD range |
