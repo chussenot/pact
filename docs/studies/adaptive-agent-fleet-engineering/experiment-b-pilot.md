@@ -9,8 +9,8 @@ audience: contributors
 The study defines Experiment B in one table ([the study](../adaptive-agent-fleet-engineering.md),
 §14, "B — Dependency-aware scheduling"); L4 there needs five or more runs per arm.
 This page is a **reduced pilot** of it: 8 tasks, two arms, 3 runs each. Its kit
-is in [`experiment-b-pilot/`](experiment-b-pilot/). Status, 2026-12-10:
-**prepared, not run. Nothing below is a result.**
+is in [`experiment-b-pilot/`](experiment-b-pilot/). Status, 2026-12-11:
+**pilot run (7 runs, 5 in the comparison); results below. Not conclusive.**
 
 What prompted it: on the Lola run (NicoloBros, `2026-12-10-dash`) every `plan
 next` recommendation matched the expected order, but the graph left no choice
@@ -246,6 +246,79 @@ approval naming: the six runs in §5, at an expected 17–31 USD and at most 78 
 After the first run (`xb-p1-A`) the orchestrator stops and reports its cost and
 `measures.json` before continuing, so a budget assumption that turns out wrong
 costs one run, not six.
+
+## Pilot results, 2026-12-11
+
+Run with the kit at `ae87855`: NicoloBros `ac2d8f2`, pact 0.22.0, Claude Code
+2.1.345, `claude-sonnet-5-5`, recount at `7dcdc58`. Raw data, one directory per
+run (clone, ledger, worker logs, decision logs, `friction.json`,
+`measures.json`), is kept outside the repository in `xb-pilot/`. Facts first;
+the reading follows and is marked.
+
+| Run | Arm | Verified | Primary: first start → last verified merge | Idle slot-s | Critical path (recount) | Cost | In the comparison |
+|---|---|---|---|---|---|---|---|
+| `xb-p1-A` | A | 7/8 | 224.2 s | 34.3 | 224.2 s | $2.46 | no: harness defect (below), re-run as `-r1` |
+| `xb-p1-A-r1` | A | 8/8 | 161.6 s | 7.8 | 161.5 s | $2.23 | yes |
+| `xb-p2-B` | B | 8/8 | 178.3 s | 75.8 | 151.6 s | $2.16 | yes |
+| `xb-p3-B` | B | 8/8 | 168.9 s | 59.7 | 137.1 s | $2.11 | yes |
+| `xb-p4-A` | A | 8/8 | 153.5 s | 15.9 | 153.3 s | $2.12 | yes |
+| `xb-p5-A` | A | 7/8 | 155.0 s | 9.7 | 108.9 s | $2.18 | no: `xb-u0b` not verified (below) |
+| `xb-p6-B` | B | 8/8 | 181.5 s | 67.7 | 149.2 s | $2.16 | yes |
+
+Per arm, over the runs in the comparison: **A** 153.5 and 161.6 s (median
+157.6, n = 2); **B** 168.9, 178.3 and 181.5 s (median 178.3, n = 3). Idle
+slot-seconds: A 7.8–15.9, B 59.7–75.8. Output tokens 19,194–27,217 per run.
+Total spend **$15.41** for seven runs (Claude Code's `cost_usd`), against
+17–31 USD planned for six.
+
+What the decision logs show (observed):
+
+- **t = 0.** Arm A started the chain head `xb-gis` at once in every run; arm B
+  started it third, 26.6–32.3 s in, behind `xb-77g` and `xb-cds`. This is the
+  id tie-break §2 disclosed.
+- **After each chain landing.** The delay from a chain bead's merge to its
+  successor's dispatch was 0.0–3.7 s in **both** arms. In arm B every
+  independent had already been started by the time `xb-gis` landed, so the
+  post-landing choice §2 built the workload around **never arose**: there was
+  no older ready bead to prefer.
+- **Idle slots.** Arm B's higher figure is its tail: the independents finished
+  early and the late-started chain then ran with the second slot empty.
+
+Excluded runs:
+
+- `xb-p1-A`: a correct `xb-cds` commit failed verification on "running 0
+  tests". One `CARGO_TARGET_DIR` shared by every checkout let cargo, which judges
+  a path crate fresh by mtimes, serve one checkout's build to another. Fixed in
+  `ae87855` (one seeded target dir per checkout) and re-run in the same slot.
+- `xb-p5-A`: the `xb-u0b` agent wrote `print_stats()` but needed `src/main.rs`,
+  outside its files, to call it, stopped as instructed, and the unused function
+  failed the no-warnings check. The four other `xb-u0b` agents did it within
+  `cli.rs` and `app.rs`, so the task is feasible as specified; this is agent
+  variance, possible in either arm. Kept, reported, not re-run.
+
+**Reading** (interpretation, not a result):
+
+- The arm-B runs were slower by about 20 s on a median of about 158 s, and the
+  ranges do not overlap. With n = 2 and n = 3 no significance is claimed (§6).
+- **The difference is accounted for by the t = 0 tie-break alone** (B's chain
+  head started 27–32 s late), which depends on the bead ids. Under ids that sort
+  the chain head first, these logs say the two arms would have made the same
+  choices. So the pilot does not show that `plan next`'s chain key helps on
+  this workload in general; it shows it helps when the baseline's tie-break
+  happens to put the chain behind independents.
+- **The planning model was wrong about the mechanism.** `simulate.py` predicted
+  a post-landing delay; real independents ran faster relative to the chain than
+  the guessed `est_min`, so that choice did not occur. Runs were also about 3×
+  faster than guessed (2.6–3.0 min against 9–10).
+- **recount's critical path behaved as the protocol warned**: arm B's path is
+  *shorter* (137–152 s against 153–161 s) because it starts at the chain
+  head's first activity and so leaves out B's late start. Comparing arms on it
+  would have reversed the sign.
+
+What a next run would need, if any: a workload where independents are still
+waiting when chain beads land (more independents than the chain's length times
+the cap, or longer ones), ids or a seeded order that make the t = 0 tie neutral,
+and five or more runs per arm (§14's L4). Until then the result changes no default.
 
 ## Preparation record
 
