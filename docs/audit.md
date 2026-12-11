@@ -882,6 +882,25 @@ The only durable evidence of consumption is an agent citing a handoff somewhere
 that travels — a bead close reason that references it, a commit message that
 quotes it. That is a convention a fleet can adopt, not something pact can measure.
 
+### Handoff confidence
+
+`pact handoff --confidence high|medium|low` is self-reported. The summary sets each
+tier beside the one outcome pact can derive without a model (`pact-6qj.5`):
+
+```
+handoff confidence  high 3 (1 touched again) · medium 2 (0 touched again) · low 1 (1 touched again)
+```
+
+*Touched again* means a later commit changed a path the bead leased within 24 hours
+of its handoff (each bead's first handoff counts once). That is a count, never a
+verdict, and no check fails on it: the dependent bead editing the same files is
+often the plan working as intended. What the line can show is a tier that is no
+better than the one below it. Handoffs record their tier in `handoff_confidence`;
+older ones carry it only in the subject pact wrote (`handoff from <bead> (<tier>
+confidence)`), which is read instead, and a handoff with neither counts as
+`unstated`. `--json` carries `handoff_confidence` (`tier`, `handoffs`,
+`touched_again`).
+
 ## Attribution: what wrote this row
 
 Every event carries as much of an attribution chain as was knowable when it was

@@ -178,6 +178,74 @@ fn handoff_coverage(repo_root: &std::path::Path) -> Option<HandoffCoverage> {
     })
 }
 
+/// One `--confidence` tier against the one outcome pact can derive (pact-6qj.5).
+#[derive(Debug, Clone, Serialize)]
+pub struct ConfidenceTier {
+    /// `high`, `medium`, `low`, or `unstated`.
+    pub tier: String,
+    pub handoffs: usize,
+    /// Of those, beads whose leased paths a later commit touched within
+    /// [`CALIBRATION_HOURS`] of the handoff. A count, never a verdict: the
+    /// dependent bead editing the same files is often the plan working.
+    pub touched_again: usize,
+}
+
+/// How long after a handoff a commit to the bead's paths counts as touching them
+/// again.
+pub const CALIBRATION_HOURS: i64 = 24;
+
+/// Each tier's handoffs and how many saw their bead's leased paths changed by a
+/// later commit within [`CALIBRATION_HOURS`]. `None` with no handoff, or when git
+/// history cannot be read.
+fn confidence_calibration(
+    repo_root: &std::path::Path,
+    events: &[(usize, Event)],
+) -> Option<Vec<ConfidenceTier>> {
+    let handoffs = crate::msg::handoffs(repo_root);
+    let parse = |s: &str| {
+        chrono::DateTime::parse_from_rfc3339(s)
+            .ok()
+            .map(|t| t.to_utc())
+    };
+    let earliest = handoffs.iter().filter_map(|(_, at, _)| parse(at)).min()?;
+    let commits = crate::git_history::commits_since(repo_root, Some(earliest)).ok()?;
+    let mut tiers: std::collections::BTreeMap<String, ConfidenceTier> = Default::default();
+    for (bead, at, tier) in &handoffs {
+        let tier = tier.clone().unwrap_or_else(|| "unstated".into());
+        let paths: Vec<&str> = events
+            .iter()
+            .filter(|(_, e)| e.kind == "acquired" && e.bead.as_deref() == Some(bead))
+            .filter_map(|(_, e)| e.path.as_deref())
+            .collect();
+        let touched = parse(at).is_some_and(|t| {
+            let until = t + chrono::Duration::hours(CALIBRATION_HOURS);
+            commits.iter().any(|c| {
+                c.at > t
+                    && c.at <= until
+                    && c.paths
+                        .iter()
+                        .any(|p| paths.iter().any(|h| crate::watch::held_covers(h, p)))
+            })
+        });
+        let row = tiers.entry(tier.clone()).or_insert(ConfidenceTier {
+            tier,
+            handoffs: 0,
+            touched_again: 0,
+        });
+        row.handoffs += 1;
+        row.touched_again += usize::from(touched);
+    }
+    let order = |t: &str| {
+        ["high", "medium", "low"]
+            .iter()
+            .position(|x| *x == t)
+            .unwrap_or(3)
+    };
+    let mut out: Vec<ConfidenceTier> = tiers.into_values().collect();
+    out.sort_by_key(|t| order(&t.tier));
+    Some(out)
+}
+
 /// How many handoffs have a reader, from the read cursors on this machine.
 #[derive(Debug, Clone, Serialize)]
 pub struct HandoffReads {
@@ -315,6 +383,10 @@ pub struct Summary {
     /// than an accusation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff_coverage: Option<HandoffCoverage>,
+    /// Handoffs per `--confidence` tier, and how many saw their bead's paths
+    /// changed again soon after (pact-6qj.5). Absent with no handoff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_confidence: Option<Vec<ConfidenceTier>>,
     /// Handoffs with a reader on this machine; absent when none was posted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff_reads: Option<HandoffReads>,
@@ -664,6 +736,7 @@ pub fn summary(
         top_contended,
         per_agent,
         handoff_coverage: handoff_coverage(repo_root),
+        handoff_confidence: confidence_calibration(repo_root, &events),
         handoff_reads: handoff_reads(repo_root),
         models_by_events,
         model_undeclared,
@@ -1071,6 +1144,23 @@ pub fn render_summary(s: &Summary) -> String {
                 );
             }
         }
+    }
+
+    if let Some(tiers) = s.handoff_confidence.as_ref().filter(|t| !t.is_empty()) {
+        let parts: Vec<String> = tiers
+            .iter()
+            .map(|t| {
+                format!(
+                    "{} {} ({} touched again)",
+                    t.tier, t.handoffs, t.touched_again
+                )
+            })
+            .collect();
+        out.push(format!("handoff confidence  {}", parts.join(" · ")));
+        out.push(format!(
+            "  (touched again: a later commit changed a path the bead leased within \
+             {CALIBRATION_HOURS}h of its handoff — a count, never a verdict)"
+        ));
     }
 
     if let Some(h) = &s.handoff_reads {

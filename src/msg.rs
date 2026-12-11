@@ -239,6 +239,14 @@ pub struct HandoffFields {
         skip_serializing_if = "Option::is_none"
     )]
     pub acceptance: Option<String>,
+    /// The sender's `--confidence` tier (pact-6qj.5). Not rendered by
+    /// [`Self::render`]: the body already states it in a line of its own.
+    #[serde(
+        rename = "handoff_confidence",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub confidence: Option<String>,
 }
 
 impl HandoffFields {
@@ -678,6 +686,27 @@ pub fn handed_off_beads(repo_root: &Path) -> std::collections::BTreeSet<String> 
         .unwrap_or_default()
         .into_iter()
         .filter_map(|r| r.handoff_from)
+        .collect()
+}
+
+/// Each bead's first handoff: `(bead, at, confidence tier)`, the tier `None`
+/// when the record states none. Records written before `handoff_confidence`
+/// existed carry it only in the subject pact itself wrote, `handoff from <bead>
+/// (<tier> confidence)`, which is read as a fallback.
+pub fn handoffs(repo_root: &Path) -> Vec<(String, String, Option<String>)> {
+    let mut seen = std::collections::BTreeSet::new();
+    all_records(repo_root)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|r| {
+            let bead = r.handoff_from.clone()?;
+            let tier = r.handoff.confidence.clone().or_else(|| {
+                let s = r.subject.as_deref()?;
+                let inner = s.strip_suffix(" confidence)")?.rsplit_once('(')?.1;
+                Some(inner.to_string())
+            });
+            seen.insert(bead.clone()).then_some((bead, r.at, tier))
+        })
         .collect()
 }
 

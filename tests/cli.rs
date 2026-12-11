@@ -7232,6 +7232,66 @@ fn merge_fixture() -> TempDir {
     repo
 }
 
+/// pact-6qj.5: audit relates each `--confidence` tier to whether a later commit
+/// changed a path the bead leased. A count per tier, never a verdict.
+#[test]
+fn audit_counts_handoffs_per_confidence_tier_and_later_changes() {
+    let repo = merge_fixture();
+    let r = repo.path();
+    std::fs::write(
+        r.join(".pact/plan.jsonl"),
+        "{\"id\":\"pact-aaa\",\"wave\":0,\"files\":[\"a.rs\"],\"depends_on\":[]}\n\
+         {\"id\":\"pact-bbb\",\"wave\":1,\"files\":[\"b.rs\"],\"depends_on\":[\"pact-aaa\"]}\n\
+         {\"id\":\"pact-ccc\",\"wave\":0,\"files\":[\"c.rs\"],\"depends_on\":[]}\n\
+         {\"id\":\"pact-ddd\",\"wave\":1,\"files\":[\"d.rs\"],\"depends_on\":[\"pact-ccc\"]}\n",
+    )
+    .unwrap();
+    assert_ok(&pact(r, "planner", &["plan", "lint", ".pact/plan.jsonl"]));
+    for (agent, bead, path, tier) in [
+        ("w1", "pact-aaa", "a.rs", "high"),
+        ("w2", "pact-ccc", "c.rs", "low"),
+    ] {
+        assert_ok(&pact(
+            r,
+            agent,
+            &["lease", "acquire", path, "--note", &format!("{bead}: x")],
+        ));
+        assert_ok(&pact(r, agent, &["lease", "release", path]));
+        assert_ok(&pact(
+            r,
+            agent,
+            &["handoff", bead, "--confidence", tier, "--findings", "x"],
+        ));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::fs::write(r.join("a.rs"), "fixed\n").unwrap();
+    for args in [&["add", "a.rs"][..], &["commit", "-qm", "fix a"][..]] {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(r)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", stderr_of(&out));
+    }
+
+    let v = json_stdout(&pact(r, "orch", &["audit", "--json"]));
+    assert_eq!(
+        v["handoff_confidence"],
+        serde_json::json!([
+            { "tier": "high", "handoffs": 1, "touched_again": 1 },
+            { "tier": "low", "handoffs": 1, "touched_again": 0 }
+        ]),
+        "{v}"
+    );
+    let out = pact(r, "orch", &["audit"]);
+    assert_ok(&out);
+    let text = stdout_of(&out);
+    assert!(
+        text.contains("handoff confidence  high 1 (1 touched again) · low 1 (0 touched again)"),
+        "{text}"
+    );
+}
+
 fn merged_rows(repo: &Path) -> Vec<serde_json::Value> {
     events(repo)
         .into_iter()

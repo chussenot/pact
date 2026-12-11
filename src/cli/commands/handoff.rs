@@ -84,6 +84,7 @@ pub(in crate::cli) fn run_handoff(
         evidence: read(evidence, "--evidence")?,
         remaining: read(remaining, "--remaining")?,
         acceptance: read(acceptance, "--accept")?,
+        confidence: Some(confidence.label().to_string()),
     };
     let dependents = snapshot.dependents(bead);
     if dependents.is_empty() {
