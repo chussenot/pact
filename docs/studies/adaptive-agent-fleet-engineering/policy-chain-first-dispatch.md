@@ -14,9 +14,9 @@ what the trial showed, who decided, and whether it held afterwards.
 |---|---|
 | **Policy** | When a slot frees, start the first candidate of `pact plan next --manifest <plan>`, which ranks a ready bead on the longest remaining dependency chain ahead of older ready beads |
 | **Alternative** | Start the oldest ready bead |
-| **Where it lives** | [fleet-patterns.md](../../fleet-patterns.md#the-orchestrated-wave-pattern), as guidance. It is not a `policy.*` key and not in the protocol block |
+| **Where it lives** | The protocol block (`src/agents_md.rs`, the orchestrator paragraph), since the decision below, and [fleet-patterns.md](../../fleet-patterns.md#the-orchestrated-wave-pattern). It is not a `policy.*` key |
 | **Level** | **L4 on one workload** |
-| **Decision** | **Pending the maintainer** (see below) |
+| **Decision** | **Promoted to the protocol block** by the maintainer, 2026-12-11 |
 
 ## 1. Observation and hypothesis
 
@@ -40,7 +40,7 @@ dominant chain had been inconclusive.
 
 `recount experiment runs/pb-b*/friction.json --metric
 run.time_to_last_verified_merge --better lower`, over the exports committed in
-pact-bench (recount `07c294b` or later):
+[pact-bench](https://github.com/chussenot/pact-bench) (recount `07c294b` or later):
 
 | | Arm A, `plan next` | Arm B, oldest ready |
 |---|---|---|
@@ -72,13 +72,17 @@ unrelated fleet is still owed.
 
 ## 6. Decision
 
-Not made. The options for the maintainer:
+**Promoted, 2026-12-11, by the maintainer.** Of three options put to him
+(promote to the protocol block, keep as guidance in fleet-patterns.md, reject),
+he chose the first. The orchestrator paragraph of the protocol block now tells
+an orchestrator to start the first candidate of `pact plan next` when a slot
+frees, with the measured effect in one clause. It reaches a repository's
+`AGENTS.md` at its next `pact init`, from the first pact release after 0.23.0.
 
-1. **Promote**: add one line to the protocol block's orchestrator paragraph
-   (`src/agents_md.rs`), so every repository's `AGENTS.md` carries it.
-2. **Keep as guidance**: leave it in fleet-patterns.md, now citing this record
-   and its scope.
-3. **Reject**: remove the guidance.
+recount made no recommendation here and wrote nothing. The decision was a
+person's, on the comparison in section 3 and with the scope in section 4 in
+front of him.
 
-recount recommends nothing here and writes nothing; the record is complete when
-this section names the choice, who made it and when.
+**To revisit.** The promotion rests on one workload. If a fleet with no
+dominant chain shows the ranking costing time, or the check owed in section 5
+fails on an unrelated fleet, this record is reopened and the line comes out.

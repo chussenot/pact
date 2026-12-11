@@ -26,7 +26,7 @@ done, with one of the two slots empty.
 
 ## 2. Workload
 
-pact-bench (a local repository, not yet published) at base commit `c03f73d`
+[pact-bench](https://github.com/chussenot/pact-bench) at base commit `c03f73d`
 (tag `workload-v2`), harness at `5c4d4c0`. It has 15 tasks: a chain `pb-c01` → `pb-c05`
 (tokenize, parse, eval, show, run), three tasks each filling its own slot in
 `src/text.rs` (`pb-s01`–`pb-s03`), and seven independent tasks (`pb-i01`–`pb-i07`). The ids sort the

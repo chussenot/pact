@@ -35,6 +35,16 @@ each criterion, the experiments' results and what they do not show. It is
 released in pact 0.23.0 and recount 0.7.0. Phase 3B stays unopened. Phase 4 has
 not started: its work is tracked as recount `recount-e16` and pact `pact-bk9`.
 
+**Status, 2026-12-11, evening (Phase 4, first loop).** recount gained the
+makespan figure, `recount experiment` and structured recommendations
+(`recount-e16`, unreleased, on master). The first policy went through the whole
+loop: [chain-first dispatch](policy-chain-first-dispatch.md), L4 on one
+workload, promoted to the protocol block by the maintainer. That meets Phase
+4's "Done when". Experiment D ran under control and did not support structured
+handoffs on that workload ([experiment-d.md](experiment-d.md)). Still open in
+Phase 4: a persistence check on an unrelated fleet, seeded faults in the
+workload, attribution, and the neutral ledger adapter.
+
 | Phase | Released in | Merged as |
 |---|---|---|
 | 0 and 1 | recount 0.4.0 | recount PRs #19, #21 |
@@ -337,7 +347,9 @@ of 5, 3 sharing a file, 7 independent), every run 15 of 15 verified:
 
 **Reproducing them.** The workload, the harness at the commit each run used,
 and every run's ledger, plan, dispatch log, recount export and derived
-measures are in the pact-bench repository under `runs/` (commit `d55fe08`).
+measures are in [pact-bench](https://github.com/chussenot/pact-bench) under
+`runs/`. With recount `07c294b` or later each experiment is one
+`recount experiment` command, given in that directory's README.
 
 **3B stays unopened.** D20's reopening evidence did not appear: no bead's first
 row was another agent's act, and no experiment needed spawn latency as a
