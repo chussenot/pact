@@ -44,7 +44,7 @@ log() { jq -cn --arg at "$(now)" --arg ev "$1" "${@:3}" "{at: \$at, event: \$ev}
 git -C "$XB_SRC" cat-file -e "$BASE^{commit}" 2>/dev/null || die "$XB_SRC has no commit $BASE"
 [[ -e $OUT ]] && die "$OUT exists: a run id is used once"
 [[ -z $STUB ]] && { command -v claude >/dev/null || die "claude not on PATH"; }
-mkdir -p "$OUT"/{bin,next,state,logs,wt}
+mkdir -p "$OUT"/{bin,next,state,logs,wt,wt-target}
 
 # pact on PATH for the workers, with its own OTLP endpoint: Claude Code strips
 # OTEL_* from tool shells (docs/telemetry.md).
@@ -113,11 +113,15 @@ spawn() {
   local b=$1
   echo running > "$OUT/state/$b"
   git -C "$W" worktree add -q -b "cc/$b-1" "$OUT/wt/$b" xb-main
-  if [[ -n $STUB ]]; then
-    "$K/stub-worker.sh" "$b" "$OUT" > "$OUT/logs/$b.log" 2>&1 &
-  else
-    "$K/worker.sh" "$b" "$OUT" > "$OUT/logs/$b.log" 2>&1 &
-  fi
+  # One target dir per checkout. cargo judges a path crate fresh by mtimes, so a
+  # target shared across checkouts serves one checkout's build to another whose
+  # files are older (pilot run xb-p1-A: a correct commit failed verification on
+  # "running 0 tests"). The copy is taken after the worktree is written, so the
+  # worker's first build recompiles the crate and reuses every dependency.
+  cp -a --reflink=auto "$OUT/target" "$OUT/wt-target/$b"
+  local worker=$K/worker.sh
+  [[ -n $STUB ]] && worker=$K/stub-worker.sh
+  CARGO_TARGET_DIR=$OUT/wt-target/$b "$worker" "$b" "$OUT" > "$OUT/logs/$b.log" 2>&1 &
   PID[$b]=$!
   T0[$b]=$(epoch)
   VER=$((VER + 1))
@@ -133,6 +137,10 @@ merge() {
   verdict=$(jq -r --arg br "cc/$b-1" 'select(.kind == "merged" and any(.merged[]?; .branch == $br)) | .verdict' \
     "$W/.pact/events.jsonl" | tail -1)
   [[ $verdict == verified ]] || verdict=failed
+  # pact keeps the merge mutex after a failed verify, for a human to look; this
+  # harness records the failure and goes on, so it lets the mutex go.
+  [[ $verdict == failed ]] && (cd "$W" && pact lease release ".pact/internal/merge-to-xb-main" >/dev/null 2>&1 || true)
+  rm -rf "$OUT/wt-target/$b"  # this bead's build cache, made by spawn()
   if [[ $verdict == verified ]]; then
     echo landed > "$OUT/state/$b"
     jq -cn --arg at "$(now)" '{at: $at}' > "$OUT/state/$b.landed"
