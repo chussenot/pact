@@ -161,28 +161,44 @@ Concretely:
 4. Synchronization is **explicit and visible**: a sync command, plus an
    optional opt-in sync before reading. A send commits locally and never waits
    on the network.
-5. Leases, locks, events, watches, waits, activity, plans, context rows,
-   scheduling and agent execution state stay where they are, in local files,
-   in both modes.
+5. Leases, locks, events, watch subscriptions **and watch notices**, waits,
+   activity, plans, context rows, scheduling and agent execution state stay
+   where they are, in local files, in both modes (§6.3). Lease operations may
+   read the local message store but **never** start network access or a sync
+   (§6.6).
 6. The DoltLite backend is a **Cargo feature, off by default**, like `otel` and
    `mcp`. A build without it contains no DoltLite code and no network path for
    messages.
-7. Vector search (`vec1`) is **out of scope** for this decision and deferred to
-   a separate ADR (§10).
+7. Vector search (`vec1`) is **out of scope** for this decision and for the
+   initial implementation. It is deferred to a separate ADR (§10).
+8. A synchronized handoff is **a communication record only**. Receiving one
+   changes nothing in the receiver's local coordination (§5.1).
 
 What is decided now and what still waits:
 
-| Item | Status |
+The table uses five categories. An **accepted constraint** is stated by a
+maintainer brief (2026-12-11, and its review the same day). A **recommended
+choice** is this ADR's answer and can be reopened. A **proposed detail** is a
+schema or CLI shape to validate. A **deferred** capability is outside the
+initial scope. **Requires a prototype** marks what no documentation settles.
+
+| Item | Category |
 |---|---|
-| Messages only; every other kind of state stays local; no distributed leases | **Accepted** (maintainer's brief, 2026-12-11) |
-| Solo is the default and is unchanged | **Accepted** |
-| Same messaging interface in both modes | **Accepted** |
-| Private, user-controlled remote; DoltHub never required | **Accepted** |
-| A messaging-only `MessageStore` contract | **Recommended** |
-| DoltLite as the Collaborative backend | **Recommended, conditional** on the Phase 0 exit criteria (§13). A failed spike reopens §8, with alternative 5b first in line. |
-| Table design, sync triggers, CLI spelling, configuration file name | **Proposed**; validate in Phases 0–1 |
+| Mail and handoffs only; every other kind of state stays local; no distributed leases | **Accepted constraint** |
+| Solo is the default; its JSONL storage and its git behaviour are unchanged (§7.1) | **Accepted constraint** |
+| Same messaging interface in both modes | **Accepted constraint** |
+| Private, user-controlled remote; DoltHub never required | **Accepted constraint** |
+| A synchronized handoff is communication only: no lease, ownership, plan or task-state change (§5.1) | **Accepted constraint** |
+| Lease operations never start network access, never trigger a pull or push, and never depend on the remote (§6.6) | **Accepted constraint** |
+| One authoritative writable store for mail and handoffs at a time; collaborative messages are never exported to the git-tracked JSONL file automatically (§7) | **Accepted constraint** |
+| No distributed watch or notification mechanism | **Accepted constraint** |
+| A messaging-only `MessageStore` contract, with synchronization kept off it (§6.1) | **Recommended choice** |
+| Watch notices stay in local files and never enter DoltLite (§6.3) | **Recommended choice** |
+| DoltLite as the Collaborative backend | **Recommended choice, conditional** on the Phase 0 exit criteria (§13). This ADR does not become Accepted until they pass. A failed spike reopens §8, with alternative 5b first in line. |
+| Table design, sync triggers, CLI spelling, state and notice file names, archive access | **Proposed detail**; validate in Phases 0–1 |
 | Shared read receipts | **Deferred** to Phase 2 at the earliest (§6.4) |
-| Vector search | **Deferred** to a separate ADR |
+| Vector search, embeddings and indexes | **Deferred** to a separate ADR; not in the initial scope (§10) |
+| Identical-row and cell-level merge, interrupted push, read-only open, static musl build, cost | **Requires a prototype** (§12 questions 1–8, §13 Phase 0) |
 
 ### 3.1 Non-goals
 
@@ -192,6 +208,11 @@ This proposal does **not**:
 - synchronize leases or locks, or introduce any distributed lease protocol;
 - synchronize local task lists, plans, `.pact/plan.json` or context rows;
 - introduce distributed scheduling or readiness;
+- let a received handoff acquire or transfer a lease, change task ownership,
+  edit a plan, or change task lifecycle state;
+- introduce a distributed watch or notification mechanism, or store watch
+  notices in DoltLite;
+- let any lease operation reach the network;
 - share agent execution state, activity records or the event log;
 - replace git, or carry source files, diffs or patches as message payload;
 - replace Beads or any task-lifecycle tool;
@@ -211,10 +232,10 @@ not a limitation waiting to be lifted.
 | Concern | Owner / storage | Shared across machines? |
 |---|---|---|
 | Agent messages (`kind: mail`) | `MessageStore` | Yes, in Collaborative mode |
-| Handoffs (`kind: handoff`, thread `bead:<id>`) | `MessageStore` | Yes, in Collaborative mode |
+| Handoffs (`kind: handoff`, thread `bead:<id>`) | `MessageStore` | Yes, in Collaborative mode, **as a communication record only** (§5.1) |
 | Message threads | `MessageStore` | Yes, in Collaborative mode |
 | Message recipients | `MessageStore` | Yes, in Collaborative mode |
-| Watch notices (`kind: watch-notice`) | `MessageStore`, **local partition** | **No**. Generated by a local `lease release` for local subscribers (§6.3). |
+| Watch notices (`kind: watch-notice`) | Local files: `.pact/messages.jsonl` in Solo, as today; a local notice file in Collaborative mode (§6.3) | **No**. Generated by a local `lease release` for local subscribers. Never in DoltLite. |
 | Read receipts | `.pact/read/<agent>.json` in v1 | **No** in v1. Shared receipts are deferred (§6.4). |
 | Leases and locks | `.pact/leases/` | No |
 | Waits, activity | `.pact/waits/`, `.pact/activity/` | No |
@@ -235,16 +256,16 @@ flowchart LR
     subgraph MA["Developer machine A"]
         direction TB
         AA["Agents on A"] --> PA["pact CLI"]
-        PA -->|"leases, events, watches,<br/>plans, read cursors"| LA[(".pact/ local files")]
-        PA -->|"messages"| DA[("local DoltLite<br/>message database")]
+        PA -->|"leases, events, watches,<br/>watch notices, plans,<br/>read cursors"| LA[(".pact/ local files")]
+        PA -->|"mail and handoffs"| DA[("local DoltLite<br/>message database")]
         AA --> GA["git working copy"]
     end
 
     subgraph MB["Developer machine B"]
         direction TB
         AB["Agents on B"] --> PB["pact CLI"]
-        PB -->|"leases, events, watches,<br/>plans, read cursors"| LB[(".pact/ local files")]
-        PB -->|"messages"| DB[("local DoltLite<br/>message database")]
+        PB -->|"leases, events, watches,<br/>watch notices, plans,<br/>read cursors"| LB[(".pact/ local files")]
+        PB -->|"mail and handoffs"| DB[("local DoltLite<br/>message database")]
         AB --> GB["git working copy"]
     end
 
@@ -258,7 +279,9 @@ flowchart LR
 ```
 
 Nothing connects `LA` to `LB`. The only path between the two pact
-installations runs through the message database and its remote. The remote is
+installations runs through the message database and its remote, and only mail
+and handoffs take it. Git is a separate channel with its own remote; neither
+channel carries the other's content. The remote is
 storage and transport, not a coordinator: it orders nothing, grants nothing and
 runs no pact code.
 
@@ -270,13 +293,14 @@ flowchart TB
         L1["leases and locks"]
         L2["waits and activity"]
         L3["watch subscriptions"]
-        L4["watch notices"]
+        L4["watch notices (local files)"]
         L5["read cursors (v1)"]
         L6["scheduling and readiness"]
         L7["agent execution state (harness-owned)"]
+        L8["plans, task lists, context rows"]
     end
 
-    subgraph DL["Shared through the DoltLite remote, Collaborative only"]
+    subgraph DL["Shared through the DoltLite remote, Collaborative only: nothing else"]
         S1["mail"]
         S2["handoffs"]
         S3["threads and recipients"]
@@ -286,7 +310,7 @@ flowchart TB
         G1["source, branches, commits"]
         G2["pull and merge requests"]
         G3[".pact/events.jsonl"]
-        G4[".pact/messages.jsonl (Solo only)"]
+        G4[".pact/messages.jsonl (written in Solo only)"]
         G5["AGENTS.md / CLAUDE.md"]
     end
 ```
@@ -334,6 +358,27 @@ purpose. A structured `git_refs` field is a Phase 2 option (§6.2). pact does
 not resolve, fetch or validate a git reference, and it never carries file
 content.
 
+### 5.1 A synchronized handoff is a message, not a transfer
+
+Handoffs are synchronized in Collaborative mode (§6.3), because the agent that
+continues a bead may be on another machine. A handoff that arrives that way is
+**a communication record only**. Receiving it never:
+
+- acquires, transfers, renews or releases a lease on the receiving machine;
+- changes local task ownership, or who `--to-owner-of` resolves to;
+- modifies a local plan (`.pact/plan.json`), task list or context row;
+- changes task lifecycle state in Beads or anywhere else;
+- implies that the receiving agent has accepted, claimed or started the work.
+
+This is already true of handoffs in Solo: `pact handoff` posts to the thread
+`bead:<id>` and changes nothing else. The ADR keeps it that way when the
+thread crosses machines. The receiving side decides **independently**, within
+its own local coordination, whether and how to act: it claims the bead through
+Beads, acquires its own local leases, and fetches the work. **Git remains
+responsible for the work and its implementation state.** The handoff's
+`handoff_state`, `evidence` and `remaining` fields describe that state. They do
+not carry it, and pact never checks them against the repository.
+
 ## 6. Detailed design (proposed; validate before building)
 
 ### 6.1 The `MessageStore` contract
@@ -347,9 +392,9 @@ abstract:
 | all records / all messages | `records`, `all_records`, `all_messages` | Ordered by `at`, then `id` |
 | one thread | `thread_records`, `peek_thread`, `read_thread` | Prefix resolution stays in shared code, not in the backend |
 | inbox / sent views | `inbox`, `sent`, `unacknowledged` | Filtering stays in shared code |
-| messages about a path | `about_path` | On the lease hot path |
+| messages about a path | `about_path` | On the lease hot path; local reads only (§6.6) |
 | read state | `mark_thread_read`, `mark_read_by_id`, cursor scan | **Not** part of the backend in v1: cursors stay in `.pact/read/` in both modes |
-| sync lifecycle | *(new)* | `status`, `pull`, `push`. A no-op that reports "solo" on `FileMessageStore`. |
+| sync lifecycle | *(new)* | **Not on the contract.** `status`, `pull` and `push` live in a separate synchronization component that only the `msg sync` commands construct (§6.6) |
 
 Rules:
 
@@ -361,6 +406,8 @@ Rules:
   change in behaviour. Its tests are today's tests.
 - A shared conformance suite runs against both backends. That is what keeps
   the promise of one messaging interface honest.
+- **The contract stores mail and handoffs.** Watch notices are routed to a
+  local file before the contract is reached (§6.3).
 - **The read-only invariant carries over.** "A question must not mutate"
   (CLAUDE.md) and `pact mcp serve`'s byte-for-byte read-only guarantee must hold
   for `DoltLiteMessageStore`. Whether opening a DoltLite file read-only creates
@@ -381,7 +428,7 @@ recipients, as today.
 | `at` | `at` | Sender's clock; RFC 3339 |
 | `sender` | `from` | Logical identity (`PACT_AGENT`) |
 | `origin` | *(new, additive)* | Instance id of the writing pact (§6.5) |
-| `subject`, `body`, `kind` | same | |
+| `subject`, `body`, `kind` | same | `kind` is `mail` or `handoff`; a notice never reaches this table |
 | `attribution` | `harness`, `model`, `harness_session`, `harness_subagent` | Columns or one JSON column; spike decides |
 | `handoff` | `handoff_from`, `handoff_*` | Same choice |
 | `pact_version` | *(new, additive)* | Which pact wrote the row |
@@ -423,12 +470,46 @@ decision, not a storage one. Retention is an open question (§12).
 | `handoff` | **Yes** | Addressed to a bead, not a person. The inheritor may be on another machine; this is the cross-machine case with the most value. |
 | `watch-notice` | **No** | Generated by a local `lease release` for local subscribers, from a local diff. Shared, it would carry a lease-derived event across machines, which is coordination leaking through the message channel. It also dominates traffic (87 and 64 deliveries in two field runs). |
 
-The store still has one authority per mode. Notices live in the same local
-DoltLite database, in a partition that is never pushed. DoltLite exposes
-`dolt_ignore` and `dolt_nonlocal_tables` for tables that stay out of commits.
-Whether either one gives "stored here, never pushed" cleanly is a **Phase 0
-question**. The fallback is a separate table that the sync code excludes
-explicitly.
+**Notices stay in local files, never in DoltLite.** An earlier draft kept them
+in the local DoltLite database, in a partition never pushed. That would put a
+local-only coordination artifact into the synchronized store with no technical
+reason to, and make its privacy depend on `dolt_ignore` semantics that are not
+yet validated. The recommendation is now:
+
+| Mode | Mail and handoffs | Watch notices | Watch subscriptions |
+|---|---|---|---|
+| Solo | `.pact/messages.jsonl` (unchanged) | `.pact/messages.jsonl` (unchanged) | `.pact/watches.jsonl` |
+| Collaborative | local DoltLite database | a local, untracked notice file, for example `.pact/notices.jsonl`, in today's JSONL format and with today's cap | `.pact/watches.jsonl` |
+
+In Collaborative mode notices cannot go to `.pact/messages.jsonl`, because that
+file is frozen (§7.1). A separate file with the existing format and the
+existing append code is the smallest change that keeps them local.
+
+**The minimum refactoring, and why it is needed.** Today a notice is not a
+separate mechanism. `watch::notify_release` calls `msg::send` with
+`Draft { notice: true }`, which reaches the same `msg::append` as mail. Every
+read (`records`, `about_path`, `inbox`, `read_thread`) loads all kinds from one
+file and filters by `kind` afterwards. Separating notices needs two changes:
+
+1. **One routing point on write.** `msg::append` (or its replacement behind the
+   contract) chooses the destination from `Record.kind`: a notice goes to the
+   local notice file, and anything else goes to the selected `MessageStore`.
+   `watch.rs` and `lease/release.rs` do not change.
+2. **One union point on read.** `records()` returns the store's rows plus the
+   notice file's rows, de-duplicated by id. Every reader above it is unchanged.
+   In Solo both sources are the same file, so Solo reads exactly what it reads
+   today.
+
+This is not a dual write. Each record has exactly one home, chosen by its
+`kind`, and no record is ever written to two places. The DoltLite database
+stays the single writable authority for mail and handoffs.
+
+**Effect on the lease path.** `lease release` produces notices. With notices in
+a file, a release that notifies subscribers **never writes to DoltLite**: it
+does not take the database's single-writer lock and cannot get `SQLITE_BUSY`
+behind a fleet's sends. The release path only *reads* the database, through
+`about_path` (§6.6). Without this separation, every release on a watched path
+would be a DoltLite write and commit.
 
 ### 6.4 Read receipts
 
@@ -497,6 +578,43 @@ repository-relative path will see "1 unread message about src/x.rs" on
 across machines without anything else in leasing doing so: **a message can
 point at a path; it cannot claim one.**
 
+**Lease hot-path invariants.** These are accepted constraints, not
+recommendations:
+
+1. Lease operations (`acquire`, `release`, `release --all`, `renew`, `steal`,
+   expiry collection) may **read** the locally available message store, through
+   `about_path`, and nothing more.
+2. They never start network access, in any mode, in any build.
+3. They never trigger a DoltLite pull, push, fetch or clone, implicit or
+   opt-in. There is no `--sync` on any lease command.
+4. Whether the remote is reachable, slow, misconfigured or gone never affects
+   whether a lease is acquired or released, its exit code, or its latency.
+5. Synchronization is an explicit messaging operation (`pact msg sync`) and
+   nothing else.
+
+The design keeps these by structure, not by care at each call site:
+
+- The network lives only in the synchronization component, which is not part of
+  `MessageStore` (§6.1). Lease code receives a store, so it holds no handle that
+  can reach the network.
+- Opening the local database for a read is a local file operation. If it fails
+  (locked past the busy timeout, an unsupported format version, a build without
+  the feature), `about_path` returns an error. The lease command then renders
+  the existing distinct "could not check" note (pact-m7j.10.4) and the lease
+  operation proceeds. It never fails because of it.
+- A release writes notices to a local file, not to DoltLite (§6.3). The
+  release has already landed before notification starts, and `notify_release`
+  cannot fail by signature (pact-8qu). Both stay true.
+- DoltLite readers are never blocked by its writer (§9), so a fleet's sends do
+  not stall an acquire's read.
+
+What these invariants do **not** promise: freshness. An acquire reports unread
+mail about the path that is **in the local store at that moment**. Mail a
+collaborator has pushed but this machine has not pulled is invisible to the
+lease check until the next `pact msg sync`. That is the price of keeping the
+network off the lease path, and it should be stated in the output: in
+Collaborative mode the note can say when the store was last pulled.
+
 This assumes the remote database serves **one repository**. Paths are
 repository-relative and mean nothing across repositories. v1 proposes one
 remote database per repository's coordination space. Several repositories
@@ -552,7 +670,7 @@ available. **Never resolve `--ours`/`--theirs` silently.**
 | `pact msg sync` (and `--pull-only` / `--push-only` / `status`) | **Yes** | Explicit and predictable |
 | After `msg send` | **No** by default; an opt-in `--sync` | Keeps the send path free of network latency, and keeps the exit code free of network failure |
 | Before `msg inbox` / `msg read` | **No** by default; an opt-in `--sync` | Same |
-| `lease acquire` / `release` | **Never** | The lease hot path does not touch the network, in any mode |
+| `lease acquire` / `release` / any lease command | **Never**, not even opt-in | The lease hot path does not touch the network, in any mode (§6.6) |
 | Background or polling | **Never** | No daemon |
 | Waiting for mail (`inbox --wait`) | **Not proposed.** The command does not exist today. Adding it is a separate decision. | |
 
@@ -583,9 +701,10 @@ Proposed state, at the coordination space's state directory:
 | Path | Contents | Git |
 |---|---|---|
 | `.pact/messaging.json` (name to be settled) | `backend` (`files` \| `doltlite`), database path, remote name and URL, `origin`, last pull and push times | **Ignored** by the existing `.pact/*` deny rule; never committed |
-| `.pact/messages.db` (name to be settled) and its lock sidecar | the DoltLite database | **Ignored**; shared only through the remote |
+| `.pact/messages.db` (name to be settled) and its lock sidecar | the DoltLite database: mail and handoffs | **Ignored**; shared only through the remote |
+| `.pact/notices.jsonl` (name to be settled) | watch notices in Collaborative mode (§6.3) | **Ignored**; never shared |
 | `~/.doltlite/creds/`, `DOLTLITE_CREDS_KID`, `DOLTLITE_CA_FILE` | DoltLite's own credential store and selectors | Outside the repository entirely; pact never reads or copies key material |
-| `.pact/messages.jsonl` | Solo's store; frozen and left as history in Collaborative mode (§7) | Committed, as today |
+| `.pact/messages.jsonl` | Solo's store for every kind; frozen and left as history in Collaborative mode (§7.1) | Committed, as today; never receives collaborative messages |
 
 Rules:
 
@@ -626,7 +745,8 @@ Rules:
   report every repository stale whenever its mode differed. The block gains a
   short mode-neutral paragraph instead: when `pact whoami` reports
   collaborative messaging, messages reach other machines through `pact msg
-  sync`, and only messages do. Leases, watches and the log remain local. The
+  sync`, and only messages do. Leases, watches and the log remain local, and a
+handoff from another machine is information, not a claim (§5.1). The
   existing "commit `.pact/messages.jsonl`" instruction gains "in Solo mode".
 - **No identity marker files.** Logical identity stays `PACT_AGENT`, and the
   instance id lives in the coordination space's local state (§6.5).
@@ -651,16 +771,42 @@ Rules:
 flowchart TB
     CMD["pact msg send / inbox / sent / read<br/>pact handoff, lease acquire and release,<br/>watch, agents, log, audit, ui, mcp"]
     CMD --> CORE["shared messaging logic<br/>ids, fan-out, threads, filtering, rendering"]
-    CORE --> STORE{"MessageStore<br/>selected from .pact/messaging.json<br/>absent means files"}
+    CORE -->|"kind: watch-notice"| NOTE{"notice file<br/>local in both modes"}
+    NOTE -->|"Solo"| NF1[".pact/messages.jsonl<br/>(as today)"]
+    NOTE -->|"Collaborative"| NF2[".pact/notices.jsonl<br/>(untracked, never synced)"]
+    CORE -->|"kind: mail, handoff"| STORE{"MessageStore<br/>selected from .pact/messaging.json<br/>absent means files"}
     STORE -->|"Solo (default)"| F["FileMessageStore<br/>.pact/messages.jsonl"]
     STORE -->|"Collaborative<br/>(build with the feature)"| D["DoltLiteMessageStore<br/>.pact/messages.db"]
     STORE -->|"Collaborative, build lacks the feature"| X["refuse writes, name the fix<br/>(never fall back to files)"]
-    D <-->|"pact msg sync"| R[("private DoltLite remote")]
+    SYNC["sync component<br/>built only by pact msg sync"]
+    SYNC --> D
+    SYNC <-->|"pull / push"| R[("private DoltLite remote")]
     CUR["read cursors<br/>.pact/read/&lt;agent&gt;.json"]
     CORE --- CUR
 ```
 
+Lease commands enter through `CORE` and reach `D` for reads only. Nothing on
+their path constructs `SYNC`, which is the only node with an edge to the
+remote.
+
 ## 7. Migration and compatibility
+
+### 7.1 Mode semantics: JSONL and git
+
+| | Solo (default) | Collaborative |
+|---|---|---|
+| Authoritative store for mail and handoffs | `.pact/messages.jsonl` | the local DoltLite database |
+| `.pact/messages.jsonl` | written exactly as today | **frozen**: receives no new message of any kind |
+| `.pact/messages.jsonl` in git | committed with `merge=union`, as today | stays committed as history; never receives collaborative messages, automatically or on sync |
+| Cross-machine path for messages | git, as today, as a side effect of committing the file; nothing new is added | the private DoltLite remote, independent of code branches |
+| Watch notices | `.pact/messages.jsonl`, as today | local notice file (§6.3) |
+| What git carries | source, branches, commits, pull and change requests, and the committed `.pact/` files, as today | the same, minus new messages |
+
+Solo introduces no synchronization mechanism. Collaborative mode never writes
+the git-tracked file. The only way a collaborative message can reach it is an
+explicit export, run by a person, with the privacy warning in §7.3.
+
+### 7.2 Solo → Collaborative
 
 Inspected format: `Record` (§1.2). The fields map one to one onto §6.2, apart
 from `chain_hash`, which is dropped as a column, and the additive `origin` and
@@ -668,15 +814,18 @@ from `chain_hash`, which is dropped as a column, and the additive `origin` and
 Phase 0 test on a real store, for example this repository's own
 `.pact/messages.jsonl`.
 
-**Solo → Collaborative** (`pact msg mode collaborative --remote <url>`;
-`--dry-run` reports counts and duplicates and writes nothing):
+The switch is `pact msg mode collaborative --remote <url>`; `--dry-run`
+reports counts and duplicates and writes nothing:
 
 1. Create the local database, or **clone** the remote if it already has
    history, so that joining an existing collaboration starts from its state.
-2. Import every row of `.pact/messages.jsonl` with its stored `id`. Rows whose
-   id already exists are skipped (primary key), so re-running is safe and
-   duplicates cannot multiply. Rows written before chain tracking, and torn
-   lines, are counted and reported as the reader already does.
+2. Import every `mail` and `handoff` row of `.pact/messages.jsonl` with its
+   stored `id`. Rows whose id already exists are skipped (primary key), so
+   re-running is safe and duplicates cannot multiply. Rows written before chain
+   tracking, and torn lines, are counted and reported as the reader already
+   does. `watch-notice` rows are copied verbatim to the local notice file,
+   never into DoltLite, so unread notices about a path still surface on the
+   next acquire.
 3. Commit the import as **one** local commit.
 4. **Only then** flip `.pact/messaging.json` to `doltlite`. The flip is the
    commit point. A failure before it leaves Solo authoritative, with an orphan
@@ -688,27 +837,61 @@ Phase 0 test on a real store, for example this repository's own
    shared at all is the user's call, and `--local-history skip` should exist
    for "start shared mail from now".
 
-**Collaborative → Solo** (`pact msg mode solo`):
+### 7.3 Collaborative → Solo
 
-- The remote is **not modified**. Leaving is local.
-- The local database is **kept** (not deleted) so the switch can be reversed.
-- The user is told that future messages will not be shared and that
-  collaborators will not see replies.
-- **Export is a choice, not a default,** because of a real hazard:
-  `.pact/messages.jsonl` is a committed file. Exporting every synchronized row
-  into it would publish collaborators' mail through the code repository's git
-  history, which may have a different audience than the private remote.
-  Proposed options:
-  - `--export none` (default): Solo resumes from the frozen file. Messages
-    received while collaborative stay readable through the kept database with
-    an explicit read-only flag.
-  - `--export local`: rows whose `origin` is this instance.
-  - `--export all`: every row, with a warning naming the committed-file
-    consequence.
-- An export is a **snapshot** at the moment of switching, in `Record` format,
-  sorted by `(at, id)`. It is still subject to the 5000-line cap, so a
-  collaboration larger than the cap **cannot round-trip losslessly** into Solo,
-  and the command must say so with counts.
+`pact msg mode solo` does exactly this:
+
+1. **Synchronization stops.** `pact msg sync` refuses in Solo mode, naming the
+   mode. The remote is **not modified**; leaving is local.
+2. **The DoltLite database is retained** on disk, unchanged, as a **local
+   read-only archive** of the collaborative history. It is opened read-only, is
+   never committed to and is never synchronized. Reading it is explicit, for
+   example `pact msg inbox --archive` or `pact msg read --archive <thread>`
+   (spelling proposed). It needs a build with the feature.
+3. **New messages go to `.pact/messages.jsonl`**, which stops being frozen and
+   resumes as Solo's store: mail, handoffs and notices, as today.
+4. **Nothing is exported to git.** No collaborative message is written to the
+   git-tracked file by the switch.
+5. The local notice file is left in place and no longer written. Solo reads
+   only `.pact/messages.jsonl`, as today.
+6. The command says what changed: that future messages will not be shared,
+   that collaborators will not see replies, and how many archived messages
+   remain readable through `--archive`.
+
+The single-writer rule holds throughout. In Solo the JSONL file is the only
+writable store for mail and handoffs, and the archive is read-only. In
+Collaborative mode the database is the only writable store and the JSONL file
+is frozen. The mode file is the one switch between them.
+
+**Switching back to Collaborative** reuses the retained database, its remote
+configuration and its `origin`, which `.pact/messaging.json` keeps while the
+mode is Solo. The procedure is §7.2: pull, import the `mail` and `handoff` rows
+written to `.pact/messages.jsonl` during the Solo period (idempotent by id),
+commit, flip. The rows imported then are shared only on the next explicit
+sync.
+
+**Explicit export, and what it exposes.** Export stays available as a separate
+command run on purpose, never as a side effect of switching:
+
+- `pact msg export --to <path>` writes a snapshot to an **untracked** path of
+  the caller's choosing. It is the recount export of §14, and it exposes
+  nothing beyond the local machine.
+- `pact msg export --into-jsonl --origin local|all` (spelling proposed) appends
+  rows to `.pact/messages.jsonl` in Solo mode.
+
+The second form has privacy consequences, and the command must state them
+before writing. `.pact/messages.jsonl` is committed. Once committed and pushed,
+the exported messages reach **everyone with read access to the code
+repository**, which can be a wider audience than the private message remote.
+They also stay in git history even if the file is later edited. `--origin all`
+publishes **other people's** messages, which they wrote for the message remote's
+audience, not for the code repository's. `--origin local` exports only rows
+written by this instance and is the safer form. An export is a snapshot in
+`Record` format, sorted by `(at, id)`, and it is still subject to the 5000-line
+cap, so a collaboration larger than the cap **cannot round-trip losslessly**
+into Solo. The command must say so with counts.
+
+### 7.4 Other cases
 
 **Offline and ahead-of-remote cases.** Messages written offline are ordinary
 local commits and push on the next sync. A remote that is ahead is an ordinary
@@ -717,7 +900,8 @@ migration path of its own.
 
 **Only one authority at a time.** The mode switch is the single commit point
 in both directions. Nothing writes both backends, ever. The frozen JSONL file
-is history, not a mirror.
+is history, not a mirror, and the retained database is an archive, not a
+mirror.
 
 **Additive schema (D8).** `origin` and `pact_version` are optional fields on
 `Record`, so older pact and recount read exported rows unchanged. No version
@@ -876,7 +1060,12 @@ Constraints a future ADR must start from:
     narrowed wording, not just an exception slipped in.
   - Every `msg::*` consumer in §1.3 moves behind the contract.
   - A beta engine sits under one subsystem.
-- **Neutral.** Read receipts are exactly as local as today. `--to-owner-of`
+  - Two local message sources in Collaborative mode (the database and the
+    notice file), joined at one read point (§6.3).
+  - The lease check for unread mail about a path is only as fresh as the last
+    pull (§6.6).
+- **Neutral.** A handoff means exactly what it means today: a message, not a
+  claim. Read receipts are exactly as local as today. `--to-owner-of`
   resolves exactly as today. recount works unchanged in Solo mode.
 
 ### 11.2 Risks
@@ -890,7 +1079,8 @@ Constraints a future ADR must start from:
 | Static musl build | Undocumented, and needs a static zlib. **Gate:** no static musl build, no feature in the release profile. |
 | Binary size | A whole SQLite plus the prolly store plus mbedTLS, against pact's measured dependency discipline. Measure; put it in its own release profile if needed. |
 | Concurrent writes, `SQLITE_BUSY` | One writer per file. A fleet on one machine shares the database. Use a busy timeout; check `send` and handoff latency under a fleet-sized load in Phase 0. |
-| Lease hot path | `acquire` and `release` read the store (`about_path`). Opening a database there must stay within [performance.md](../performance.md)'s budget. Measure; on failure, the existing "could not check" note applies, never a failed acquire. |
+| Lease hot path | `acquire` and `release` read the store (`about_path`). Opening a database there must stay within [performance.md](../performance.md)'s budget. Lease code holds no handle that can reach the network (§6.6), and releases write notices to a file, not to the database (§6.3). Measure; on failure, the existing "could not check" note applies, never a failed acquire. |
+| Stale lease check | Mail pushed but not yet pulled is invisible to `acquire`. Accepted cost of the no-network rule; the note says when the store was last pulled. |
 | Read-only guarantee | Opening a database must not mutate it for questions or MCP. Verify in Phase 0. |
 | Sync and conflict behaviour | Identical-row merges and per-cell merges are I/P. Test on two clones. |
 | Auth and TLS | Only HTTPS carries auth; plain HTTP accepts anonymous pushes when the server has no `--auth-keys`. Refuse to configure an `http://` remote that is not loopback without an explicit flag. |
@@ -903,6 +1093,7 @@ Constraints a future ADR must start from:
 
 | Risk | Note / mitigation |
 |---|---|
+| Handoff misread as a claim | A user or agent treats a received handoff as "the work is mine now". §5.1 and the AGENTS.md paragraph state that it is not; nothing in pact acts on it. |
 | Accidental sharing | Mail written assuming it stays local now leaves the machine. `whoami`, `doctor` and the send output name the mode; migration does not push old mail by itself; watch notices never sync. |
 | Identity ambiguity | Same logical name, different people. `pact agents` shows origins; teams need a naming convention. No registry in v1. |
 | Remote availability | Local operation is unaffected; `sync` reports clearly. |
@@ -910,7 +1101,7 @@ Constraints a future ADR must start from:
 | Coordination confusion | "My lease is not on your machine" must be obvious. The AGENTS.md paragraph and the command name (`msg sync`) carry it. |
 | Divergent environments | One developer on a build without the feature: refuses writes, never forks the store. |
 | Retention and deletion | A deletion propagates to every clone, and history keeps the row anyway. Deletion is not a privacy tool here, and the docs must say so. |
-| Committed-file leakage on switch to Solo | §7: export is opt-in and warned. |
+| Committed-file leakage | Switching to Solo never exports. `export --into-jsonl` is a separate command that names its audience before writing (§7.3). |
 
 ## 12. Open questions
 
@@ -924,8 +1115,8 @@ Questions for the Phase 0 spike:
    during commit, and identical-row inserts on both sides?
 4. Is the merge cell-level in practice, and how should a modified existing row
    surface?
-5. Does `dolt_ignore` or `dolt_nonlocal_tables` give "stored locally, never
-   pushed" for watch notices?
+5. What does joining the database and the notice file cost `about_path` and
+   `inbox` at fleet scale? (Notices no longer depend on `dolt_ignore`; §6.3.)
 6. What is the simplest sync workflow that is reliable: one branch, or a branch
    per origin merged on read?
 7. What do the dependency, the binary size and a static musl build cost?
@@ -943,6 +1134,12 @@ Questions for the maintainer:
     cross-repository threads a requirement?
 13. When should shared read receipts (§6.4) be revisited, and against what
     evidence?
+14. Should the read-only archive (§7.3) be readable by a build without the
+    feature, for example through an export made at the switch, or is requiring
+    the feature acceptable?
+15. Should the "could not check" note on `lease acquire` in Collaborative mode
+    always show the time of the last pull, or only when it is older than a
+    threshold?
 
 ## 13. Validation plan and implementation phases
 
@@ -971,12 +1168,19 @@ dependencies.
 8. A read-only open does not modify the database or its lock sidecar.
 9. A static `x86_64-unknown-linux-musl` build of a binary that pushes over
    HTTPS.
+10. **Lease-path isolation.** The prototype's lease-path read, with the remote
+    unreachable (server stopped, address blackholed) and with no network at
+    all (`unshare -n`), returns local results with unchanged latency. A
+    request-counting stub remote records **zero** requests during it.
+11. A read of the database while another process holds its writer lock (a send
+    in progress) completes without waiting.
 
 **Measures (report against thresholds the maintainer sets before the spike):**
 
 - Release binary size delta.
 - Clean build time delta.
-- `about_path` and `inbox` latency at 5k, 50k and 500k rows, compared with JSONL.
+- `about_path` and `inbox` latency at 5k, 50k and 500k rows, compared with JSONL,
+  including the join with a notice file of today's capped size.
 - Commit latency per send.
 - Database size growth per 10k messages.
 
@@ -994,13 +1198,29 @@ option 5b is evaluated next (§8).
 - Add `DoltLiteMessageStore` behind a non-default Cargo feature.
 - Add the conformance suite run against both backends.
 - Validate mode state: refuse writes on a build without the feature.
+- Route notices to the local notice file and join it on read (§6.3). Tests:
+  a notice is never present in the database; a mail row is never present in
+  the notice file; Solo reads and writes exactly today's file.
+- Lease invariant tests (§6.6), kept for every later phase:
+  - `lease acquire` and `release` in a Collaborative space succeed, with
+    unchanged exit codes, when the database is locked, unopenable or written in
+    an unsupported format. They show the "could not check" note.
+  - `lease release` with watch subscribers writes nothing to the database.
 - No sync and no remote yet.
 
 ### Phase 2 — collaborative messaging
 
 - Remote configuration and the sync commands (§6.7).
 - Origin and instance attribution (§6.5).
-- Kind partitioning (§6.3).
+- Lease invariant tests against a real remote: every lease command, run in a
+  Collaborative space whose remote is a request-counting stub, makes zero
+  requests; with the remote down, timings and exit codes match a run with it
+  up; a test under `unshare -n` passes.
+- A handoff test: receiving a synchronized handoff changes no lease file, no
+  event row, no `.pact/plan.json` and no Beads state (§5.1).
+- Mode-switch tests: switching to Solo writes nothing to the git-tracked file;
+  the archive opens read-only; switching back reuses the database and the
+  remote (§7.3).
 - Mode switching and migration (§7).
 - `whoami` and `doctor` reporting.
 - The AGENTS.md paragraph (§6.9).
@@ -1021,6 +1241,8 @@ Embeddings, indexes, provenance and re-embedding, under its own ADR (§10).
   `pact_version` fields, to a path the caller chooses. recount reads that file
   where it would read `.pact/messages.jsonl`. Line numbers refer to the export,
   not to any store, and the export is a snapshot that pact never reads back.
+  The export includes this machine's watch notices from the local notice file,
+  so recount sees the same kinds it sees in Solo.
 - **Provenance must survive.** Local coordination events and shared messages
   stay separate. recount's message findings join messages to *this machine's*
   ledger. A message from a remote origin has no ledger rows here, so findings
