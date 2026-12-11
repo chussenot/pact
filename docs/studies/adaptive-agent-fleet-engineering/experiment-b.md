@@ -26,10 +26,10 @@ done, with one of the two slots empty.
 
 ## 2. Workload
 
-pact-bench (a local repository, not yet published) at base commit `02fc2a1`, harness at
-`202ebf8`. It has 15 tasks: a chain `pb-c01` → `pb-c05` (tokenize, parse, eval,
-show, run), three tasks appending to `src/text.rs` (`pb-s01`–`pb-s03`, merged with
-`merge=union`), and seven independent tasks (`pb-i01`–`pb-i07`). The ids sort the
+pact-bench (a local repository, not yet published) at base commit `c03f73d`
+(tag `workload-v2`), harness at `5c4d4c0`. It has 15 tasks: a chain `pb-c01` → `pb-c05`
+(tokenize, parse, eval, show, run), three tasks each filling its own slot in
+`src/text.rs` (`pb-s01`–`pb-s03`), and seven independent tasks (`pb-i01`–`pb-i07`). The ids sort the
 chain head first, so both arms start it at t = 0. A stub run shows the contrast
 the workload is built for:
 
@@ -73,6 +73,14 @@ compared.
   about other workloads. recount's critical path is reported but not compared
   between arms, because it starts at the chain head (the pilot showed it can
   reverse the sign).
+
+**Revision before any valid run (2026-12-11).** The protocol was first committed
+with base `02fc2a1`, where the shared-file tasks appended to `src/text.rs` under
+`merge=union`. The `pact-6di.15` field run on that base showed union merging two
+appended blocks into code that does not compile (`pb-s02` reverted). Run
+`pb-b01-A` had started on that base and was stopped before it finished; it is
+recorded as aborted and not compared. The base changed to `c03f73d`; arms,
+order, measures and reading rules did not.
 
 ## 6. Results
 
