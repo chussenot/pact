@@ -10,6 +10,23 @@ reasoning a commit subject cannot.
 [conventional commits]: https://www.conventionalcommits.org/
 
 - - -
+## 0.22.1 - 2026-12-11
+#### Bug Fixes
+- (**study**) one cargo target dir per checkout in the Experiment B pilot harness - (ae87855) - Clement Hussenot
+- field-run follow-ups in merge, audit, plan next and messaging - (dbad031) - Clement Hussenot
+#### Documentation
+- (**study**) refine D22 handoff, notice and lease-path boundaries - (d99a5d6) - Clement Hussenot
+- (**study**) D22 ADR for collaborative messaging over DoltLite - (0f87aae) - Clement Hussenot
+- (**study**) Experiment B pilot results, 7 runs, 5 compared - (1afbc2b) - Clement Hussenot
+- (**study**) Experiment B pilot kit, plan next against oldest-ready-first - (43b9d18) - Clement Hussenot
+#### Miscellaneous Chores
+- (**pact**) coordination log - (fe41630) - Clement Hussenot
+- (**pact**) sync the coordination protocol block - (5b9a15d) - Clement Hussenot
+- (**pact**) coordination log - (51d0a80) - Clement Hussenot
+- Update events - (e9f8e52) - Clement Hussenot
+
+- - -
+
 ## 0.22.0 - 2026-12-10
 #### Features
 - (**otel**) adopt a W3C TRACEPARENT as the root span's parent - (9a06dba) - Clement Hussenot
