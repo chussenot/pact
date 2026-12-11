@@ -417,8 +417,9 @@ warm build with no wrapper and left a real 1.1 GiB `target/` behind (measured).
 
 Use `wt land` where the default branch is kept green by something else (CI with branch
 protection, or a fix-first rule), or with no test gate in `pre-merge` at all. Everywhere
-else keep `pact merge --verify` until pact can lend its baseline verdict to a hook
-([`pact-02v.3`](#follow-ups)).
+else keep `pact merge --verify` until pact can lend its baseline verdict to a hook:
+[worktrunk-baseline-verdict.md](worktrunk-baseline-verdict.md) designs that command
+(`pact-02v.3`), to be built as `pact-02v.7` if the field run lands with `wt land`.
 
 **5. Under `wt land`, the orchestrator commits its checkpoints with explicit paths,
 inside the mutex.** Either one avoids the race in
@@ -542,7 +543,8 @@ pact lease ls        # nothing held: the alias released the mutex from this chec
 | `pact-02v` | epic: worktrunk as the lifecycle layer for worktree fleets |
 | `pact-02v.1` | field run: one wave on real worktrunk (`wt switch -x` spawns, the committed `.config/wt.toml`, `wt land` side by side with `pact merge`); measure merge wait and audit cleanliness |
 | `pact-02v.2` | move the composition into [fleet-patterns.md](../fleet-patterns.md) once the field run is clean (blocked by `pact-02v.1`) |
-| `pact-02v.3` | design spike: expose `pact merge --verify`'s "did this add a failure" as a command a `pre-merge` hook can call |
+| `pact-02v.3` | design spike: expose `pact merge --verify`'s "did this add a failure" as a command a `pre-merge` hook can call — done: [worktrunk-baseline-verdict.md](worktrunk-baseline-verdict.md) |
+| `pact-02v.7` | build that command, `pact verify --against <rev> -- <command>`, if `pact-02v.1` lands with `wt land` (blocked by `pact-02v.1`) |
 | `pact-02v.4` | `doctor`: warn when a linked worktree carries its own `.pact/` runtime files or a `.beads/` database |
 | `pact-02v.5` | upstream, worktrunk: add `.pact/` and `.beads/` to `copy-ignored`'s built-in tool-state excludes; carry squashed commits' trailers into the squash message |
 | `pact-02v.6` | only if a fleet adopts squash landing: credit a squash commit to the hold whose commit range has the same patch-id |
