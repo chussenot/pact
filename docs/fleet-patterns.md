@@ -684,6 +684,129 @@ deliberately **not** part of this command: committing files the caller did not n
 inside the one command that runs while a shared branch is half-written, is the wrong
 place to be surprising.
 
+## Worktree lifecycle with worktrunk
+
+[worktrunk](https://worktrunk.dev/) (`wt`) can create, land and remove the
+one-worktree-per-agent layout above while pact keeps the claims and the record. Neither
+calls the other: worktrunk's hooks only check pact, and agents still take their own
+leases. One wave has run this way (pact 0.23.0, worktrunk 0.84.0): six beads, 6 of 6
+landed, three through each landing route below. Every mutex hold was 0.17–0.99 s and
+none waited; all 9 landed commits, the orchestrator's merge commits included, carried a
+`Pact-Agent` trailer; `--check commit-correlation` was clean; and no lease was left at
+the end. Why each step is shaped as it is, and what the run could not show, is in
+[studies/worktrunk.md](studies/worktrunk.md#field-run-2026-12-11).
+
+Ordered by how much each step changes. Stop where the fleet's needs stop.
+
+**1. Spawn with worktrunk and declare pact's variables.** `-x` starts the agent in the
+new worktree, with the spawner's environment, once `pre-start` hooks finish:
+
+```bash
+PACT_AGENT=agent-03 BEADS_ACTOR=agent-03 \
+PACT_HARNESS=claude-code PACT_MODEL=<the model you requested> \
+  wt switch --create agent-03 --no-cd -x claude -- "$PROMPT"
+```
+
+Run each spawn in its own multiplexer pane, as worktrunk's agent-handoff recipe does,
+because `-x` holds the terminal until the agent exits. A Claude Code subagent that
+worktrunk's plugin places in a worktree inherits its parent's environment, and nothing
+on that path can change it. So the subagent's prompt has to carry its identity: every
+pact command it runs passes `--agent <name>`, because an `export` does not survive
+between Claude Code's separate shell calls.
+
+**2. One committed project config, [`.config/wt.toml`](../.config/wt.toml).** The
+file carries its own reasons beside each entry. What running its first draft under
+worktrunk 0.81.0 changed:
+
+- **`exclude` lists `target` beside `.pact/` and `.beads/`.** Since
+  [the build cache](development.md#the-build-cache) made `target/` a symlink into
+  mbx's store, `copy-ignored` would copy the link itself (a dry run listed it as a
+  file), pointing every worktree at one build directory. Excluded, each worktree gets
+  its own managed target, restored from the shared cache.
+- **`wt land` releases the merge mutex from `{{ repo_path }}`**, the main checkout,
+  and holds it for 30 minutes like `pact merge`. The first draft released from the
+  invoking worktree, and the release ran while `wt merge` was deleting that worktree
+  in the background: pact found no repository, printed `nothing to release … no lock
+  held here`, and the mutex stayed held for its whole TTL. Fixed and run again, the
+  acquire and the release pair up in `pact log`. The cost is that
+  `--check topology --expect worktrees` reports one mismatch per `wt land`, for that
+  release; it is a false one, filed as `pact-3pi`.
+- **The `pre-remove` guard names the path and its holder** in the refusal, and passes
+  where pact is not installed. It runs after the fast-forward, so if it refuses, the
+  branch has landed and the worktree is kept. Release before running `wt land`.
+- **`post-start` is a pipeline**: `mise trust` first, because mise trusts config by
+  path; then, together, the warm build (`cargo test --no-run`, through mbx because
+  `mise.toml` wraps cargo) and `wt config state vars set agent=$PACT_AGENT`, so
+  `wt list` can say who owns a worktree without pact in the reader's shell.
+- **`wt spawn --agent=<name> [--model=<model>] -- <claude arguments>`** is step 1 as
+  an alias. Branch and agent share the name, so one identity cannot hold two
+  worktrees.
+- **The Agent column and a `fleet` view are user config**: `wt config show` warns that
+  `list.custom-columns` in a project file is ignored. The operator's
+  `~/.config/worktrunk/config.toml`, scoped to this repository, carries them and makes
+  a hand-typed `wt merge` keep the trailers too (two commits landed unsquashed):
+
+  ```toml
+  [projects."github.com/chussenot/pact"]
+  merge = { squash = false, commit = false }
+
+  [projects."github.com/chussenot/pact".list.custom-columns.Agent]
+  template = "{{ vars.agent }}"
+
+  [projects."github.com/chussenot/pact".aliases]
+  fleet = """wt --config-set 'list.columns=["branch","Agent","status","ahead-behind","age","path"]' list {{ args }}"""
+  ```
+
+  worktrunk's default landing squashes, and a squash commit carries no trailer; landed
+  after release, every one reads as an `UNCOVERED COMMIT`
+  ([measured](studies/worktrunk.md#landing-and-what-it-does-to-the-record)).
+
+**3. Approve once, never `--yes`.** worktrunk runs project hooks and aliases only after
+approval. A human reviews the file and approves it once with `wt config approvals add`.
+Before each wave the orchestrator checks that `wt config approvals list --format=json |
+jq -r .state` prints `approved`. Agents never pass `--yes`: it approves whatever the
+*invoking worktree's* `.config/wt.toml` says, for that run, and that file is on the
+agent's own branch. An agent that edited a hook would run its own edit. Lease
+`.config/wt.toml` like any shared file, and treat it as the orchestrator's.
+
+The same rule has a second edge. Hooks and aliases are read from the worktree the
+command runs in, and `wt switch --create` cuts the new branch from the *local* default
+branch without fetching. So the file, and the `mise.toml` that wraps cargo in mbx, must
+already be on that branch, and the main checkout must have fetched it
+(`git fetch origin master:master`). A worktree cut from a stale local `master` ran its
+warm build with no wrapper and left a real 1.1 GiB `target/` behind (measured).
+
+**4. Choose the landing per fleet.** Both landed cleanly side by side in one wave, so
+this is a choice about the branch, not about which one works:
+
+| | `pact merge --verify`, orchestrator, main checkout | `wt land`, each agent, own worktree |
+|---|---|---|
+| Who lands | the orchestrator, one merge per worktree per wave | each agent, when it is done |
+| History | `--no-ff` merge commits, signed | linear; every work commit signed, rebased |
+| Verification | after merging, on the shared branch; reverted if it added a failure | before advancing, in the agent's worktree (`pre-merge`) |
+| On an already-red branch | lands work that adds no new failure | an absolute test gate blocks every landing |
+| Cleanup | `wt remove <branch>`, or `wt step prune --min-age=0s` at wave end (its default skips anything under a day old) | automatic |
+| Mutex hold, field run | 0.93–0.98 s, including the verify | 0.17–0.99 s |
+
+Use `wt land` where the default branch is kept green by something else (CI with branch
+protection, or a fix-first rule), or with no test gate in `pre-merge` at all. Everywhere
+else keep `pact merge --verify`, because only it can tell
+[a red branch from a failure you added](#a-red-shared-branch-is-not-a-reason-to-hold-your-merge).
+A baseline-aware verdict a `pre-merge` hook can call is designed in
+[studies/worktrunk-baseline-verdict.md](studies/worktrunk-baseline-verdict.md), to be
+built as `pact-02v.7`; until then, that row decides.
+
+The merge-wait numbers above are uncontended on both sides: the field run's agents
+finished seconds apart, so no landing ever waited on another. Which route is faster
+under contention is not yet measured.
+
+**5. Under `wt land`, the orchestrator commits its checkpoints with explicit paths,
+inside the mutex.** worktrunk advances the default branch with a compare-and-swap that
+can race a commit made in the main checkout
+([Concurrent landings](studies/worktrunk.md#concurrent-landings-from-worktrunks-source)).
+Either habit avoids the race; both together cost nothing. The
+[merge mutex](#the-merge-mutex-pact-merge) already makes those commits its holder's.
+
 ## Which channel carries what
 
 Two mechanisms overlap, and picking wrongly is the most common source of noise in
