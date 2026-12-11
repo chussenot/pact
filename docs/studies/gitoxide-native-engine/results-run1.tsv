@@ -1,0 +1,18 @@
+name	median_us	min_us	p90_us
+head/cli	1683	1259	1936
+head/gix_open+head_id+shorten	283	271	307
+head/gix_open+head_id	234	217	268
+head/gix_open_only	157	154	169
+head/gix_open_isolated	97	95	108
+head/std_fs	8	8	8
+hash/cli_new_object	2789	2249	3127
+hash/gix_new_object	485	449	522
+hash/cli_existing_object	1823	1371	2094
+hash/gix_existing_object	220	213	243
+acquire_git_work/cli(2 spawns)	3543	2815	3833
+acquire_git_work/gix(1 open)	319	309	357
+# commits cli=699 gix=699 gix_changed_paths=3749
+log_name_only/cli	20701	19229	22112
+log_name_only/gix	44223	42520	46776
+status/cli	2351	1910	2774
+status/gix_is_dirty	1129	1090	1282

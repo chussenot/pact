@@ -1,0 +1,24 @@
+name	median_us	min_us	p90_us
+head/cli	1668	1265	1940
+head/gix_open+head_id+shorten	281	268	319
+head/gix_open+head_id	222	214	247
+head/gix_open_only	158	153	176
+head/gix_open_isolated	97	94	105
+head/std_fs	8	8	8
+hash/cli_new_object	1872	1439	2141
+hash/gix_new_object	269	254	303
+hash/cli_existing_object	1839	1359	2149
+hash/gix_existing_object	224	215	273
+acquire_git_work/cli(2 spawns)	3507	2800	3927
+acquire_git_work/gix(1 open)	316	306	340
+# commits cli=699 gix=699 gix_changed_paths=3749
+log_name_only/cli	20552	19479	22546
+log_name_only/gix	42744	41910	44396
+log_name_only/gix_object_cache	26099	25444	26825
+log_ids_only/cli	8392	7758	9149
+log_ids_only/gix	5140	4976	5261
+# merge of a78f2d3 and 7651fa8: cli_conflict=false gix_conflict=false
+merge_dry_run/cli_merge-tree	2278	1675	2628
+merge_dry_run/gix_merge_commits	520	503	647
+status/cli	2409	1981	2757
+status/gix_is_dirty	1114	1083	1218
