@@ -215,6 +215,7 @@ The full evidence, and the design decisions each run forced, is in the studies:
 | [studies/experiments.md](docs/studies/experiments.md) | the soak, the fault injector, TLA+ and the property search — what each bounds, and why a green run alone proves nothing |
 | [studies/system-one-triage.md](docs/studies/system-one-triage.md) | whether calibrated System One verdicts help agents coordinate: one read-side use, measured on pact's own mail, and the places a probability must never replace a fact |
 | [studies/worktrunk.md](docs/studies/worktrunk.md) | whether [worktrunk](https://worktrunk.dev/) can be a fleet's worktree lifecycle layer: what composes unchanged, the four collisions to handle, and six pact defects the experiments exposed |
+| [studies/collaborative-messaging-doltlite.md](docs/studies/collaborative-messaging-doltlite.md) | D22, proposed: an opt-in collaborative mode where messages, and only messages, sync between machines through a private DoltLite remote, while leases and every other piece of coordination state stay local |
 
 ## Documentation
 

@@ -41,6 +41,7 @@ why, what it costs, and what evidence would reverse it.
 | D18 | Git history is optional evidence for recount (decision E) | Recommended — implemented in recount 0.4.0 |
 | D19 | The plan snapshot keeps no file lists | Accepted |
 | D20 | Phase 3 splits: advisory scheduling without dispatch (3A), dispatch-dependent scheduling only on evidence (3B) | Accepted, 2026-12-10 |
+| D22 | Collaborative messaging over DoltLite: messages only, coordination stays local | Proposed — scope accepted 2026-12-11; backend conditional on a feasibility spike ([full record](../collaborative-messaging-doltlite.md)) |
 
 ## D1 — pact stays a coordination runtime
 
@@ -741,3 +742,21 @@ the second, pact still exports but starts its own trace.
 **Reversal.** A scheduling question that the ledger and transcripts cannot answer
 and a trace can, shown on a real run; then the field moves into the ledger, not
 the scheduler into the collector.
+
+## D22 — Collaborative messaging over DoltLite
+
+**Context.** Developers on different machines want their agents to exchange
+messages. Today messages cross machines only by committing
+`.pact/messages.jsonl` on code branches.
+
+**Decision (proposed).** An opt-in Collaborative mode stores messages, and
+only messages, in a local DoltLite database synchronized through a remote the
+user controls. Leases, events, watches, plans and scheduling stay local in both
+modes. Solo stays the default and unchanged. It narrows D3 for the opt-in mode
+only. The full record, with alternatives, risks and the spike that can reverse
+it, is [collaborative-messaging-doltlite.md](../collaborative-messaging-doltlite.md).
+
+**Reversal.** Any Phase 0 exit criterion failing: no static musl build, a lease
+hot-path regression, an unreliable two-clone exchange, or a cost above the
+agreed thresholds. A pact-owned git ref for messages is then the next
+alternative.
