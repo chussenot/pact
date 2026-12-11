@@ -9,9 +9,10 @@ audience: contributors
 The study defines Experiment D in one table ([the study](../adaptive-agent-fleet-engineering.md),
 §14, "D — Structured handoffs"). This page
 is the protocol for running it and the record of what has been run. Status,
-2026-12-10: **ready to run; not yet run under control.** Two uncontrolled pilots
-exist (below). Neither supports a finding, and the protocol block does not
-change on them.
+2026-12-11: **run once under control, on the pact-bench chain: not supported
+on that workload** ([results](#first-controlled-run-2026-12-11-results)). Two
+earlier uncontrolled pilots exist (below). Nothing so far changes the protocol
+block.
 
 `pact handoff`'s four structured flags stay **optional**. The experiment
 measures whether they help; it is not a step towards making them mandatory
@@ -198,6 +199,60 @@ difference is stated only if the ranges are apart; otherwise the result is "not
 supported on this workload", which changes nothing in the protocol block.
 `sent_to_first_activity_secs` is reported but not compared: here it is the
 merge and the next spawn, not the handoff's form.
+
+## First controlled run, 2026-12-11: results
+
+Run 18:18–18:37 CET as planned: the dry run `pb-d00`, then `pb-d01` to `pb-d10`.
+All eleven runs landed 5 of 5 beads verified; none was excluded. Cost $10.06.
+The records are in pact-bench under `runs/pb-d*`.
+
+**Compliance.** All 20 structured senders filled all four fields; all 20
+free-text senders filled none. Every handoff was read by its receiver (20 of
+20 in each arm), 8–12 s after it was sent.
+
+| Over 20 edges per arm | Free text | Structured |
+|---|---|---|
+| Receiver landed verified on its first merge (primary) | 20 of 20 | 20 of 20 |
+| Receiver span, median (range) | 12 s (5–14) | 10.5 s (6–14) |
+| Receiver output tokens, median (range) | 1974 (1007–2800) | 1761.5 (1048–2773) |
+| Sender output tokens, median (range) | 1799.5 (1496–2773) | 1974 (1605–2800) |
+
+| Edge | Receiver span, free / structured | Receiver output tokens, free / structured |
+|---|---|---|
+| `pb-c01` → `pb-c02` | 14 (12–14) / 13 (12–14) | 2690 (2499–2800) / 2556 (2516–2773) |
+| `pb-c02` → `pb-c03` | 9 (7–13) / 8 (8–10) | 1802 (1605–2001) / 1576 (1496–1694) |
+| `pb-c03` → `pb-c04` | 13 (10–14) / 13 (11–13) | 2220 (1947–2682) / 2120 (1829–2328) |
+| `pb-c04` → `pb-c05` | 6 (5–6) / 7 (6–10) | 1035 (1007–1323) / 1233 (1048–1365) |
+
+**Result: not supported on this workload.** The primary measure sat at its
+ceiling in both arms, as stated in advance. Neither deciding secondary
+separates: on every edge the two arms' ranges of receiver span overlap, and so
+do their ranges of receiver output tokens.
+
+**A flaw in the assignment, found in the analysis.** The receiver's lower token
+median on three edges is not evidence for the hypothesis. The assignment
+alternates along the chain, so the receiver of a structured handoff was itself
+always a free-text sender, and wrote a shorter handoff of its own. On the one
+edge whose receiver sends nothing, `pb-c04` → `pb-c05`, the structured arm's
+median is higher. Receiver tokens are aliased with the receiver's own form in
+this design. A rerun must assign the form independently of chain position, or
+count the receiver's tokens before it writes its handoff.
+
+**The cost side.** A structured sender wrote more: its output-token median was
+higher on all four senders, by 100 to 226 tokens (5 to 14%), with overlapping
+ranges. That is consistent with the price of four extra fields, and not
+established by these runs.
+
+**What this does not show.** The tasks are small and the sender's code is
+readable in seconds, so a receiver here hardly needs a handoff at all: a
+receiver's whole span is 5 to 14 s. The hypothesis is about work where the
+receiver must learn what the sender learned. It needs a workload with
+information that is not in the diff (a decision, a dead end, an unverified
+assumption), and a control arm that sometimes fails. No such workload exists
+yet.
+
+**Decision.** The protocol block does not change. The four flags stay
+optional. Level: L2, a trial was run and the prediction did not hold here.
 
 ## What would change the protocol block
 
