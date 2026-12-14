@@ -995,7 +995,7 @@ mod tests {
     }
 
     /// The chain this repo's own log recorded: docs-story is refused
-    /// docs/tui.md while orchestrator holds it, and subscribes 17s later.
+    /// docs/reference/tui.md while orchestrator holds it, and subscribes 17s later.
     /// `poller` is refused the same path and never subscribes at all.
     fn fixture() -> tempfile::TempDir {
         let tmp = tempfile::tempdir().unwrap();
@@ -1008,12 +1008,12 @@ mod tests {
                     "2026-08-14T14:30:00+00:00",
                     "orchestrator",
                     "acquired",
-                    "docs/tui.md",
+                    "docs/reference/tui.md",
                 ),
                 refusal(
                     "2026-08-14T14:37:25+00:00",
                     "docs-story",
-                    "docs/tui.md",
+                    "docs/reference/tui.md",
                     "orchestrator",
                     2393,
                 ),
@@ -1021,12 +1021,12 @@ mod tests {
                     "2026-08-14T14:37:42+00:00",
                     "docs-story",
                     "watched",
-                    "docs/tui.md",
+                    "docs/reference/tui.md",
                 ),
                 refusal(
                     "2026-08-14T14:38:00+00:00",
                     "poller",
-                    "docs/tui.md",
+                    "docs/reference/tui.md",
                     "orchestrator",
                     2350,
                 ),
@@ -1045,7 +1045,7 @@ mod tests {
             "watches.jsonl",
             &[serde_json::json!({
                 "at": "2026-08-14T14:37:42+00:00", "agent": "docs-story",
-                "kind": "watch", "path": "docs/tui.md",
+                "kind": "watch", "path": "docs/reference/tui.md",
             })],
         );
         tmp
@@ -1185,8 +1185,15 @@ mod tests {
         // lock has to be real because `leases_held` is rebuilt from the store, not
         // from the fixture handed to the view, and STALE is precisely the state
         // that distinguishes "quiet" from "quiet AND holding".
-        crate::lease::acquire(tmp.path(), "orchestrator", "docs/tui.md", 2700, false, None)
-            .unwrap();
+        crate::lease::acquire(
+            tmp.path(),
+            "orchestrator",
+            "docs/reference/tui.md",
+            2700,
+            false,
+            None,
+        )
+        .unwrap();
         std::fs::write(
             dir.join("orchestrator"),
             ago(crate::activity::FRESH_SECS + 60),
@@ -1202,7 +1209,7 @@ mod tests {
         std::fs::write(dir.join("poller"), ago(5)).unwrap();
         // and the fixture's fourth agent gets no record at all.
 
-        let held = entry("orchestrator", "docs/tui.md", 90);
+        let held = entry("orchestrator", "docs/reference/tui.md", 90);
         let mut app = app(tmp.path(), Some("operator"), vec![held]);
         let screen = drawn(&mut app, 160, 24);
 
@@ -1273,7 +1280,7 @@ mod tests {
     fn an_agent_filters_the_lease_table_and_all_leases_restores_it() {
         let tmp = fixture();
         let leases = vec![
-            entry("orchestrator", "docs/tui.md", 600),
+            entry("orchestrator", "docs/reference/tui.md", 600),
             entry("quern", "src/audit.rs", 120),
         ];
         let mut app = app(tmp.path(), Some("operator"), leases);
@@ -1287,7 +1294,7 @@ mod tests {
         select(&mut app, index);
         assert_eq!(app.fleet.agent.as_deref(), Some("orchestrator"));
         assert_eq!(work_rows(&app).len(), 1);
-        assert_eq!(app.fleet.selected.as_deref(), Some("docs/tui.md"));
+        assert_eq!(app.fleet.selected.as_deref(), Some("docs/reference/tui.md"));
 
         // The pseudo-row sits below every agent and is never filtered out.
         let all = roster_len(&app) - 1;
@@ -1304,7 +1311,7 @@ mod tests {
         let mut app = app(
             tmp.path(),
             Some("operator"),
-            vec![entry("orchestrator", "docs/tui.md", 600)],
+            vec![entry("orchestrator", "docs/reference/tui.md", 600)],
         );
         // The panel is live-only, so the fixture has to be read as of a moment
         // inside the hold it named.
@@ -1319,7 +1326,7 @@ mod tests {
 
         let rendered = drawn(&mut app, 160, 22);
         assert!(
-            rendered.contains("docs-story wants docs/tui.md"),
+            rendered.contains("docs-story wants docs/reference/tui.md"),
             "{rendered}"
         );
         assert!(rendered.contains("held by orchestrator"), "{rendered}");
@@ -1367,7 +1374,7 @@ mod tests {
         let mut app = app(
             tmp.path(),
             Some("operator"),
-            vec![entry("orchestrator", "docs/tui.md", 600)],
+            vec![entry("orchestrator", "docs/reference/tui.md", 600)],
         );
 
         let index = app
@@ -1385,7 +1392,10 @@ mod tests {
         assert_eq!(on_enter(&app), None);
 
         select(&mut app, rows); // the first lease row
-        assert_eq!(on_enter(&app), Some(View::Path("docs/tui.md".to_string())));
+        assert_eq!(
+            on_enter(&app),
+            Some(View::Path("docs/reference/tui.md".to_string()))
+        );
         assert_eq!(app.fleet.confirm_release, None);
     }
 
@@ -1398,7 +1408,7 @@ mod tests {
             tmp.path(),
             Some("operator"),
             vec![
-                entry("orchestrator", "docs/tui.md", 600),
+                entry("orchestrator", "docs/reference/tui.md", 600),
                 entry("quern", "src/audit.rs", 120),
             ],
         );
@@ -1439,7 +1449,7 @@ mod tests {
         let mut app = app(
             tmp.path(),
             Some("operator"),
-            vec![entry("orchestrator", "docs/tui.md", 600)],
+            vec![entry("orchestrator", "docs/reference/tui.md", 600)],
         );
         // 100 columns: the width the truncation was observed at, and narrower
         // than the 120 the other render tests use.
@@ -1486,11 +1496,11 @@ mod tests {
         let mut app = app(
             tmp.path(),
             None,
-            vec![entry("orchestrator", "docs/tui.md", 600)],
+            vec![entry("orchestrator", "docs/reference/tui.md", 600)],
         );
         let rendered = drawn(&mut app, 120, 22);
         assert!(rendered.contains("orchestrator"), "{rendered}");
-        assert!(rendered.contains("docs/tui.md"), "{rendered}");
+        assert!(rendered.contains("docs/reference/tui.md"), "{rendered}");
     }
 
     /// The roster re-sorts by recency on every tick, so the cursor has to hold
@@ -1517,7 +1527,7 @@ mod tests {
                     "2026-08-14T14:30:00+00:00",
                     "orchestrator",
                     "acquired",
-                    "docs/tui.md",
+                    "docs/reference/tui.md",
                 ),
                 event(
                     "2026-08-14T15:00:00+00:00",
@@ -1568,7 +1578,7 @@ mod tests {
         let mut app = app(
             tmp.path(),
             Some("operator"),
-            vec![entry("orchestrator", "docs/tui.md", 600), noted],
+            vec![entry("orchestrator", "docs/reference/tui.md", 600), noted],
         );
         assert_eq!(work_rows(&app).len(), 2);
 
@@ -1595,7 +1605,7 @@ mod tests {
             tmp.path(),
             Some("operator"),
             vec![
-                entry("orchestrator", "docs/tui.md", 600),
+                entry("orchestrator", "docs/reference/tui.md", 600),
                 entry("quern", "src/audit.rs", 120),
                 entry("quern", "src/audit_test.rs", 130),
             ],
@@ -1629,7 +1639,7 @@ mod tests {
         let mut app = app(
             tmp.path(),
             Some("operator"),
-            vec![entry("orchestrator", "docs/tui.md", 600)],
+            vec![entry("orchestrator", "docs/reference/tui.md", 600)],
         );
         let index = roster_rows(&app)
             .iter()
@@ -1638,7 +1648,7 @@ mod tests {
         select(&mut app, index);
         assert_eq!(app.fleet.agent.as_deref(), Some("orchestrator"));
 
-        query(&mut app, "docs/tui.md");
+        query(&mut app, "docs/reference/tui.md");
         let names: Vec<&str> = roster_rows(&app).iter().map(|a| a.name.as_str()).collect();
         assert!(
             names.contains(&"orchestrator"),

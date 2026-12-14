@@ -7,7 +7,7 @@
 # concurrency can be turned up to twenty and run in a minute, on demand, in CI.
 #
 # What that buys and what it does not is the whole point, and is stated in
-# docs/testing.md rather than assumed: this proves pact's PRIMITIVES hold under
+# docs/how-to/testing.md rather than assumed: this proves pact's PRIMITIVES hold under
 # contention. It proves nothing about whether a language model understands the
 # protocol, because these workers cannot misunderstand it — they were written
 # from it.

@@ -64,7 +64,7 @@ Invariants worth knowing, because each was broken at least once:
   A bare `println!` panics on a closed pipe (`… | head -1`) *after* the side
   effect has landed, so a command that succeeded reports failure — which made
   agents re-send messages they had already sent.
-- **Exit codes are API**, documented in `docs/cli.md`: `0` ok, `1` generic, `2`
+- **Exit codes are API**, documented in `docs/reference/cli.md`: `0` ok, `1` generic, `2`
   lease held by another agent, `3` no `bd` on PATH (**reserved — unreachable from
   every `msg` path since 0.9.0**), `4` not in a git repo, `5` usage error. Raise
   them with `output::exit_with`; `main` maps them via `output::code_for`.
@@ -77,7 +77,7 @@ Invariants worth knowing, because each was broken at least once:
   read-only, best-effort, absent or unparseable means "no beads data" and a PASS.
   Read state is `.pact/read/<agent>.json`, local again after a spell in bd labels;
   a sender can still see acknowledgement because a fleet shares one checkout, and
-  `docs/messaging.md` says so rather than inheriting the old guarantee quietly.
+  `docs/explanation/messaging.md` says so rather than inheriting the old guarantee quietly.
 - **`agents_md::managed_block()` is the protocol text.** `is_current()` compares
   against it, so editing the text makes every repo report stale until `pact
   init` — that is the freshness check working, not a bug.
@@ -92,7 +92,7 @@ Invariants worth knowing, because each was broken at least once:
 
 `README.md` carries only *why* — the problem, why each primitive is shaped as it
 is, the non-goals, provenance. It holds no exit-code table; that contract lives in
-`docs/cli.md`. Every *how* lives in `docs/`: `install.md`,
+`docs/reference/cli.md`. Every *how* lives in `docs/`: `install.md`,
 `cli.md` (the command/exit-code contract), `onboarding.md`, `leases.md`,
 `messaging.md`, `watch.md`, `architecture.md`, `mcp.md`, `tui.md`,
 `telemetry.md`, `development.md`, `testing.md`, `audit.md`,
@@ -106,9 +106,9 @@ instructions rather than rendered as documentation — front matter there is
 tokens every agent pays for and nothing renders.
 
 Keep it that way. `scripts/check-docs.sh` (part of `mise run check`) compares
-`docs/cli.md`'s `Commands` block against the built binary in both directions,
+`docs/reference/cli.md`'s `Commands` block against the built binary in both directions,
 resolves every relative link and `#anchor`, and requires every `pact doctor`
-check name to appear in `docs/tui.md`. After a user-visible change, use the
+check name to appear in `docs/reference/tui.md`. After a user-visible change, use the
 `docs-curator` agent in `.claude/agents/` rather than editing docs ad hoc — it
 holds the placement rules and the reasons behind them.
 

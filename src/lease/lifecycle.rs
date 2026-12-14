@@ -664,7 +664,7 @@ pub(super) fn acquire_inner(
                 // pact-m7j.7.1), so a PID/session field would only ever
                 // misfire on the ordinary "run `acquire` again to refresh"
                 // workflow rather than catch anything. Investigated and
-                // rejected — see docs/leases.md's trust-boundary section.
+                // rejected — see docs/explanation/leases.md's trust-boundary section.
                 //
                 // This branch is therefore silent by design (no warning, no
                 // `stolen` flag) unlike `--steal`, which knows it is
@@ -777,7 +777,7 @@ pub(super) fn acquire_inner(
                 mark_conflict(repo_root, agent, &relative, &existing.agent);
                 // pact-juz.1: `.pact/waits/` markers are excluded from `pact
                 // audit`'s history by design (telemetry, not history — see
-                // docs/audit.md), and the OTEL counter above is compiled out
+                // docs/reference/audit.md), and the OTEL counter above is compiled out
                 // entirely without --features otel. Before this, a denied
                 // acquire left NOTHING in .pact/events.jsonl: reproduced live
                 // on a real 15-agent build where paths with 6-8 distinct
@@ -1269,10 +1269,10 @@ mod tests {
     /// process). Two `acquire()` calls in this test stand in for exactly that:
     /// two independent process invocations that happen to export the same
     /// `PACT_AGENT`. This characterizes the documented behaviour (see
-    /// docs/leases.md, "The trust boundary") rather than a bug being fixed
+    /// docs/explanation/leases.md, "The trust boundary") rather than a bug being fixed
     /// here — a PID/session field was investigated and rejected because it
     /// would only ever misfire on the ordinary refresh workflow, not catch a
-    /// genuine collision. If this test ever fails, docs/leases.md's trust
+    /// genuine collision. If this test ever fails, docs/explanation/leases.md's trust
     /// section needs to change with it.
     #[test]
     fn reentrant_refresh_silently_overwrites_regardless_of_calling_process() {

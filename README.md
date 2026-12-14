@@ -10,14 +10,14 @@ audience: everyone
 Claude Code, Codex, or anything else that can run shell commands — work on the
 same repository without stepping on each other.
 
-New here: download a binary or `cargo install` — [docs/install.md](docs/install.md)
+New here: download a binary or `cargo install` — [docs/how-to/install.md](docs/how-to/install.md)
 — then run `pact init` in a repo.
 
 Everything below is *why* pact is built the way it is. The reference material —
 what each command does and how to use it — lives in [docs/](#documentation), and
 the evidence behind the design lives in
 [the studies](#where-these-features-came-from). Some pact commands are for the
-agents, some are for you; [cli.md](docs/cli.md#who-runs-what) says which.
+agents, some are for you; [cli.md](docs/reference/cli.md#who-runs-what) says which.
 
 ## The problem
 
@@ -69,7 +69,7 @@ instruction file that is under a live lease. A tool that tells every agent to
 lease what it writes, and then writes through those leases itself, is teaching
 that the protocol is optional.
 
-→ [docs/onboarding.md](docs/onboarding.md)
+→ [docs/how-to/onboarding.md](docs/how-to/onboarding.md)
 
 ### Leases, because advisory beats mandatory when the participants crash
 
@@ -83,7 +83,7 @@ So the design goal is not exclusion, it is making the check cheap enough that
 agents actually do it, and making the answer honest enough to act on: who holds
 this, for how long, and what are they doing.
 
-→ [docs/leases.md](docs/leases.md)
+→ [docs/explanation/leases.md](docs/explanation/leases.md)
 
 ### Messaging, because a human relay does not scale
 
@@ -99,7 +99,7 @@ stating, because it is a mistake that looks like good taste: it made the agents'
 what one of its flags meant, pact's tests broke with no change to pact. **A
 subprocess boundary insulates you from how another tool stores things, never from
 what its commands mean**
-([the full argument](docs/architecture.md#and-since-090-no-backend-at-all)).
+([the full argument](docs/explanation/architecture.md#and-since-090-no-backend-at-all)).
 
 Three properties came from watching this fail in the field. A message can be
 addressed to a *path* rather than a name, because names belong to processes that
@@ -109,7 +109,7 @@ second one. And a sender can see whether a peer read a decision, because one who
 cannot see it re-sends — that last holds within a shared checkout, which is the
 only place pact has ever coordinated anything.
 
-→ [docs/messaging.md](docs/messaging.md)
+→ [docs/explanation/messaging.md](docs/explanation/messaging.md)
 
 ### Watching, because asking agents to remember is not a mechanism
 
@@ -132,7 +132,7 @@ and becomes structural.
 There is no daemon and nothing that waits: a subscription is a registry entry,
 and release does the lookup and the sending before it exits.
 
-→ [docs/watch.md](docs/watch.md)
+→ [docs/explanation/watch.md](docs/explanation/watch.md)
 
 ## What pact deliberately is not
 
@@ -147,7 +147,7 @@ the fleet is still moving. It cannot acquire a lease or send a message, and that
 is not a gap to close: a lease is a promise made *by a named agent doing the
 work*, so a claim no process stands behind is worse than no claim at all. The
 no-daemon line above still holds — the client spawns it on stdio and ends it by
-closing stdin. See [docs/mcp.md](docs/mcp.md).
+closing stdin. See [docs/reference/mcp.md](docs/reference/mcp.md).
 
 **No mandatory locking.** See above: advisory degrades safely, mandatory
 deadlocks at 2am with nothing to ask why.
@@ -180,7 +180,7 @@ pact reads from another tool is a text file bd has already committed — read-on
 best-effort, and a clean pass when it is absent.
 
 The reasoning and the boundaries are in
-[docs/architecture.md](docs/architecture.md).
+[docs/explanation/architecture.md](docs/explanation/architecture.md).
 
 ## Where these features came from
 
@@ -210,37 +210,61 @@ The full evidence, and the design decisions each run forced, is in the studies:
 
 | | |
 |---|---|
-| [studies/field-runs.md](docs/studies/field-runs.md) | the four repositories built on pact — [arkanoid](https://github.com/chussenot/arkanoid), [megablast](https://github.com/chussenot/megablast), [grimcast](https://github.com/chussenot/grimcast), [crucible](https://github.com/chussenot/crucible) — what each measured and what changed |
-| [studies/dogfooding.md](docs/studies/dogfooding.md) | building pact with pact: the CLI findings, and the two protocol reversals that overshot in both directions |
-| [studies/experiments.md](docs/studies/experiments.md) | the soak, the fault injector, TLA+ and the property search — what each bounds, and why a green run alone proves nothing |
-| [studies/system-one-triage.md](docs/studies/system-one-triage.md) | whether calibrated System One verdicts help agents coordinate: one read-side use, measured on pact's own mail, and the places a probability must never replace a fact |
-| [studies/worktrunk.md](docs/studies/worktrunk.md) | whether [worktrunk](https://worktrunk.dev/) can be a fleet's worktree lifecycle layer: what composes unchanged, the four collisions to handle, and six pact defects the experiments exposed |
-| [studies/gitoxide-native-engine.md](docs/studies/gitoxide-native-engine.md) | whether [gitoxide](https://github.com/GitoxideLabs/gitoxide) should replace pact's Git subprocesses, and whether native Git data would help coordinate a fleet: measured, with no migration recommended and a repository-signals path that does not need it |
-| [studies/collaborative-messaging-doltlite.md](docs/studies/collaborative-messaging-doltlite.md) | D22, proposed: an opt-in collaborative mode where messages, and only messages, sync between machines through a private DoltLite remote, while leases and every other piece of coordination state stay local |
+| [studies/field-runs.md](docs/explanation/studies/field-runs.md) | the four repositories built on pact — [arkanoid](https://github.com/chussenot/arkanoid), [megablast](https://github.com/chussenot/megablast), [grimcast](https://github.com/chussenot/grimcast), [crucible](https://github.com/chussenot/crucible) — what each measured and what changed |
+| [studies/dogfooding.md](docs/explanation/studies/dogfooding.md) | building pact with pact: the CLI findings, and the two protocol reversals that overshot in both directions |
+| [studies/experiments.md](docs/explanation/studies/experiments.md) | the soak, the fault injector, TLA+ and the property search — what each bounds, and why a green run alone proves nothing |
+| [studies/system-one-triage.md](docs/explanation/studies/system-one-triage.md) | whether calibrated System One verdicts help agents coordinate: one read-side use, measured on pact's own mail, and the places a probability must never replace a fact |
+| [studies/worktrunk.md](docs/explanation/studies/worktrunk.md) | whether [worktrunk](https://worktrunk.dev/) can be a fleet's worktree lifecycle layer: what composes unchanged, the four collisions to handle, and six pact defects the experiments exposed |
+| [studies/gitoxide-native-engine.md](docs/explanation/studies/gitoxide-native-engine.md) | whether [gitoxide](https://github.com/GitoxideLabs/gitoxide) should replace pact's Git subprocesses, and whether native Git data would help coordinate a fleet: measured, with no migration recommended and a repository-signals path that does not need it |
+| [studies/collaborative-messaging-doltlite.md](docs/explanation/studies/collaborative-messaging-doltlite.md) | D22, proposed: an opt-in collaborative mode where messages, and only messages, sync between machines through a private DoltLite remote, while leases and every other piece of coordination state stay local |
 
 ## Documentation
 
-These pages are also published as a site, with search and the reading order the
-table cannot express: **https://chussenot.github.io/pact/**.
+These pages are also published as a site, with search and the quadrants as
+navigation: **https://chussenot.github.io/pact/**.
+
+They are sorted by what you are trying to do. A **tutorial** teaches by doing;
+**how-to guides** assume you already chose the task and need the steps;
+**reference** is for looking a fact up; **explanation** is for why it is built
+this way.
+
+**Learn by doing**
 
 | | |
 |---|---|
-| [install.md](docs/install.md) | `mise use -g github:chussenot/pact@latest`, downloading a release or building from source, and what pact does and does not need installed |
-| [cli.md](docs/cli.md) | every command, flag, exit code and `--json` shape |
-| [plan.md](docs/plan.md) | the wave-plan manifest, and why contention is a planning problem rather than a lease one |
-| [onboarding.md](docs/onboarding.md) | what `pact init` writes, to which files, and how to check it |
-| [leases.md](docs/leases.md) | the lease lifecycle: TTL, grace period, steal vs. expiry, path identity |
-| [messaging.md](docs/messaging.md) | the message store, threading, read state, addressing a path, and the 0.9.0 cutover |
-| [architecture.md](docs/architecture.md) | what is stored where, what is committed, and the non-goals in full |
-| [mcp.md](docs/mcp.md) | the optional read-only MCP server: the seven tools, and why it cannot write |
-| [tui.md](docs/tui.md) | `pact ui` — the four screens, the drill-in stack, keybindings, and the `ui` build feature |
-| [telemetry.md](docs/telemetry.md) | the optional OpenTelemetry export: what leaves the machine and what never does |
-| [watch.md](docs/watch.md) | `pact watch`: subscribing to paths, and why interface notification rides `lease release` instead of asking |
-| [audit.md](docs/audit.md) | `pact audit`: what each check proves, and what it deliberately cannot see |
-| [fleet-patterns.md](docs/fleet-patterns.md) | how to run a fleet: the orchestrated-wave topology, and the two rules that make its record trustworthy |
-| [testing.md](docs/testing.md) | the fleet soak and the fault injector: how to run each, and what they cannot prove |
-| [development.md](docs/development.md) | build, test, the CI gates and why each exists, the shared compile cache, the upstream canary, and what a cloud session installs at start |
-| [performance.md](docs/performance.md) | what the lease hot path costs, measured — and where the time actually goes |
+| [tutorials/coordinate-two-agents.md](docs/tutorials/coordinate-two-agents.md) | two agents on one repository in ten minutes: a claim, a refusal, a message that outlives its sender, and the audit of the run |
+
+**How-to guides**
+
+| | |
+|---|---|
+| [how-to/install.md](docs/how-to/install.md) | `mise use -g github:chussenot/pact@latest`, downloading a release or building from source, and what pact does and does not need installed |
+| [how-to/onboarding.md](docs/how-to/onboarding.md) | what `pact init` writes, to which files, and how to check it |
+| [how-to/fleet-patterns.md](docs/how-to/fleet-patterns.md) | how to run a fleet: the orchestrated-wave topology, and the two rules that make its record trustworthy |
+| [how-to/testing.md](docs/how-to/testing.md) | the fleet soak and the fault injector: how to run each, and what they cannot prove |
+| [how-to/development.md](docs/how-to/development.md) | build, test, the CI gates and why each exists, the shared compile cache, the upstream canary, and what a cloud session installs at start |
+
+**Reference**
+
+| | |
+|---|---|
+| [reference/cli.md](docs/reference/cli.md) | every command, flag, exit code and `--json` shape |
+| [reference/plan.md](docs/reference/plan.md) | the wave-plan manifest, and why contention is a planning problem rather than a lease one |
+| [reference/audit.md](docs/reference/audit.md) | `pact audit`: what each check proves, and what it deliberately cannot see |
+| [reference/tui.md](docs/reference/tui.md) | `pact ui` — the four screens, the drill-in stack, keybindings, and the `ui` build feature |
+| [reference/mcp.md](docs/reference/mcp.md) | the optional read-only MCP server: the seven tools, and why it cannot write |
+| [reference/telemetry.md](docs/reference/telemetry.md) | the optional OpenTelemetry export: what leaves the machine and what never does |
+
+**Explanation**
+
+| | |
+|---|---|
+| [explanation/architecture.md](docs/explanation/architecture.md) | what is stored where, what is committed, and the non-goals in full |
+| [explanation/leases.md](docs/explanation/leases.md) | the lease lifecycle: TTL, grace period, steal vs. expiry, path identity |
+| [explanation/messaging.md](docs/explanation/messaging.md) | the message store, threading, read state, addressing a path, and the 0.9.0 cutover |
+| [explanation/watch.md](docs/explanation/watch.md) | `pact watch`: subscribing to paths, and why interface notification rides `lease release` instead of asking |
+| [explanation/harness-detection.md](docs/explanation/harness-detection.md) | how pact works out which program is running an agent, and what it refuses to guess |
+| [explanation/performance.md](docs/explanation/performance.md) | what the lease hot path costs, measured — and where the time actually goes |
 
 Those pages answer *what* and *how*. For *what happened when this was used for
 real* — the four field runs, the dogfooding findings, the synthetic harnesses —

@@ -4,14 +4,14 @@
 # default and all-features legs of `mise run test`, restore what another one
 # built instead of compiling it again. Cargo still plans and runs everything;
 # an invocation mbx does not support runs as plain cargo. Needs mise 2026.9.2 or
-# newer, which reads this key. See docs/development.md, "The build cache".
+# newer, which reads this key. See docs/how-to/development.md, "The build cache".
 wrappers = { cargo = { command = "mbx", env = { MBX_CARGO_SHIM_MODE = "1" } } }
 
 [tools]
 rust = "latest"
 # The tools the gates and the workflow call besides cargo, pinned. A version bump
 # here is a bump of the version and the release URL in mise.cloud.toml too, which
-# supplies the same tools to a Claude Code cloud session (docs/development.md,
+# supplies the same tools to a Claude Code cloud session (docs/how-to/development.md,
 # "Cloud sessions").
 #
 # bd (beads), the issue tracker CLAUDE.md asks for (`bd prime`), at the version
@@ -22,12 +22,13 @@ rust = "latest"
 "cargo:cocogitto" = "7.0.0"
 # shellcheck, for `mise run lint-scripts`, which `mise run check` and CI both run.
 shellcheck = "0.11.0"
-# mkdocs builds the published documentation site (mkdocs.yml), at exactly the
-# version `.github/workflows/docs.yml` installs: the site is built in two places,
-# and a skew between them shows up as a page that renders differently on the site
-# than on the machine that wrote it. The pipx backend is how mise installs a
-# Python CLI without a project venv — nothing else here wants Python.
-"pipx:mkdocs" = "1.6.1"
+# uv, because the documentation site's toolchain is Python and this repository has
+# no other reason to own a Python environment: `mise run docs-*` hands the pinned
+# theme to `uvx`, which resolves it once into a cache and runs `mkdocs` from there.
+# Pinned like every other tool here — a theme that silently moves under `latest`
+# changes the site without changing a line of the repository. A pipx pin would not
+# do: `mkdocs-material` ships no executable of its own, so pipx refuses it.
+uv = "0.13.15"
 # mbx, the cargo wrapper above. Pinned like the rest: a cache that changes its
 # key scheme under `latest` silently turns every build cold.
 mr-boxington = "1.22.0"
@@ -47,6 +48,9 @@ _.file = ".env"
 # Adding a feature to Cargo.toml means adding it here, and to the two-way legs in
 # `lint`, `test` and `otel` that keep the *default* build honest.
 PACT_ALL_FEATURES = "ui,otel,mcp"
+# The documentation site's one dependency, pinned once. `.github/workflows/docs.yml`
+# installs the same version with pip; a bump is both, in one commit.
+MKDOCS_MATERIAL = "mkdocs-material==9.8.2"
 
 [tasks.build]
 description = "Build the pact binary with every feature enabled"
@@ -101,7 +105,7 @@ run = [
 description = "Measure the lease hot path (criterion, dev-only, no bd on PATH)"
 # Not part of `check`: it takes minutes and asserts a property of the machine as
 # much as of the code. `scripts/bench-budget.sh` is the assertion; this is the
-# whole suite for reading. See docs/performance.md.
+# whole suite for reading. See docs/explanation/performance.md.
 env = { OTEL_SDK_DISABLED = "true" }  # a test run is not telemetry; the otel tests set their own
 run = "scripts/bench-budget.sh"
 
@@ -136,13 +140,13 @@ description = "Build the documentation site exactly as CI does: strict, so a dea
 # unresolvable relative links, anchors to headings that have been reworded, and a
 # `nav` entry naming a page that was renamed. `scripts/check-docs.sh` covers the
 # direction MkDocs only logs at INFO: a page on disk that never reached `nav`.
-run = "mkdocs build"
+run = "uvx --with \"$MKDOCS_MATERIAL\" mkdocs build"
 
 [tasks."docs-serve"]
 description = "Serve the documentation site locally with live reload"
 # Project Pages serve from a path, so this is at /pact/ and not at the root;
 # `site_url` in mkdocs.yml is what tells MkDocs that.
-run = "mkdocs serve"
+run = "uvx --with \"$MKDOCS_MATERIAL\" mkdocs serve"
 
 [tasks.otel]
 description = "Clippy + test the opt-in `otel` feature, and prove it still costs zero dependencies (pact-aw7)"
@@ -183,7 +187,7 @@ run = [
 ]
 
 [tasks.fleet]
-description = "Soak-test pact at fleet concurrency with scripted workers (see docs/testing.md)"
+description = "Soak-test pact at fleet concurrency with scripted workers (see docs/how-to/testing.md)"
 # Deliberately NOT in `check`. It is minutes long, it is probabilistic, and it
 # needs a Beads CLI — three properties that turn a required gate into one people
 # disable. `mise run fleet` when you have changed lease or message internals; CI

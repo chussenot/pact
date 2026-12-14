@@ -145,7 +145,7 @@ pub(crate) enum Command {
     /// other worktree a checkout of it — so an agent in a worktree cannot get
     /// onto the target branch and cannot self-merge. There, the merges are the
     /// orchestrator's, from the main checkout. Self-merge is for fleets where
-    /// nobody holds the shared branch. See docs/fleet-patterns.md.
+    /// nobody holds the shared branch. See docs/how-to/fleet-patterns.md.
     Merge {
         /// The branches to merge into the current one.
         ///
@@ -235,7 +235,7 @@ pub(crate) enum Command {
     ///
     /// Generated from the same command tree clap parses, so it cannot drift
     /// out of step with the binary the way a hand-written script would.
-    /// Writes to stdout; see docs/cli.md for where each shell wants it.
+    /// Writes to stdout; see docs/reference/cli.md for where each shell wants it.
     Completion {
         /// The shell whose syntax to emit. One clap cannot generate is a
         /// usage error, not an empty script.
@@ -250,7 +250,7 @@ pub(crate) enum Command {
     /// Behaviour events say what a fleet did; they cannot say whether it was a
     /// choice or an instruction, and a reader with only half the record will
     /// supply a mechanism for something that was simply ordered. See
-    /// docs/audit.md, "what the log cannot tell you".
+    /// docs/reference/audit.md, "what the log cannot tell you".
     Context {
         #[command(subcommand)]
         action: ContextAction,
@@ -278,7 +278,7 @@ pub(crate) enum Command {
     /// A registry, not a watcher: nothing runs in the background and nothing
     /// waits. `pact lease release` looks the subscriptions up and sends the
     /// messages as a side effect, so you receive them at your next
-    /// `pact msg inbox`. See docs/watch.md.
+    /// `pact msg inbox`. See docs/explanation/watch.md.
     Watch {
         #[command(subcommand)]
         action: WatchAction,
@@ -318,7 +318,7 @@ pub(crate) enum Command {
         include_annotated: bool,
         /// What `--check topology` should assert. Every stamped event must
         /// satisfy it — there is no proportion threshold, deliberately (see
-        /// docs/audit.md).
+        /// docs/reference/audit.md).
         // The possible values come from `audit::Expect::NAMES` for the reason
         // `--check`'s come from `Check::NAMES`: the list that used to be written
         // out here, and the one in `Expect::parse`'s error, were pact-98u's
@@ -459,7 +459,7 @@ pub(crate) enum LeaseAction {
         /// the audit table"`. There is no `--bead` flag; pact reads that id out
         /// of the note when it writes the event and records it as its own field,
         /// which is what `audit --check claim-lease-divergence` cross-checks
-        /// against bd. See docs/fleet-patterns.md.
+        /// against bd. See docs/how-to/fleet-patterns.md.
         #[arg(long)]
         note: Option<String>,
     },
@@ -526,7 +526,7 @@ pub(crate) enum ContextAction {
     ///
     /// Appends a `context` row to `.pact/events.jsonl`, chain-hashed like every
     /// other event, so the policy a fleet worked under lives in the same log as
-    /// what it did. Keys are free-form; docs/fleet-patterns.md carries a starter
+    /// what it did. Keys are free-form; docs/how-to/fleet-patterns.md carries a starter
     /// vocabulary (`commit-policy`, `scheduler`, `topology-expectation`).
     ///
     /// Setting a key again records the new value and keeps the old row: the
@@ -546,12 +546,12 @@ pub(crate) enum PlanAction {
     /// Lint a plan manifest: intra-wave file overlap, dependency ordering, cycles,
     /// orphans, hot files. A wave must be a dependency-free set — every entry's
     /// `depends_on` has to live in a STRICTLY earlier wave — and `wave` is an
-    /// integer. See docs/plan.md.
+    /// integer. See docs/reference/plan.md.
     ///
     /// The manifest is a JSON array or one JSON object per line, of
     /// `{id, wave, files[], depends_on[]}`. pact does NOT read the Beads store to
     /// build it — the orchestrator exports it, which is what keeps bd off every pact
-    /// command's path. docs/plan.md has the schema and a `bd list --json` pipeline
+    /// command's path. docs/reference/plan.md has the schema and a `bd list --json` pipeline
     /// that produces one.
     Lint {
         /// Path to the manifest.

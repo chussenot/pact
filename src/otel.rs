@@ -1408,7 +1408,7 @@ mod imp {
 
     /// Not a `#[cfg]` at the call site: `pact doctor` emits the same set of
     /// check names in both builds, which `scripts/check-docs.sh` compares
-    /// against docs/tui.md as an exact set. A check that exists in one build
+    /// against docs/reference/tui.md as an exact set. A check that exists in one build
     /// only would red the docs gate in the other.
     pub fn export_status() -> ExportStatus {
         ExportStatus {

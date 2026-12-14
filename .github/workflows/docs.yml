@@ -32,12 +32,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      # The pin is here and in mise.toml, which is what `mise run docs-build` uses. Two
-      # places on purpose: CI must not install a different MkDocs from the one the
-      # site was developed against, and mise must not depend on a Python toolchain
-      # the repository does not otherwise need. A bump is both, in one commit.
-      - name: Install MkDocs
-        run: pip install "mkdocs==1.6.1"
+      # The pin is here and in mise.toml's `MKDOCS_MATERIAL`, which `mise run
+      # docs-build` hands to uvx. Two places on purpose: CI must not build the site
+      # with a different theme from the one it was written against, and mise must
+      # not depend on a Python environment the repository does not otherwise need.
+      # A bump is both, in one commit. `mkdocs` itself comes with it — Material
+      # requires `mkdocs>=1.6,<2` — which is why only the theme is named.
+      - name: Install Material for MkDocs
+        run: pip install "mkdocs-material==9.8.2"
       # `strict: true` lives in mkdocs.yml, so this is the same gate locally and
       # here: an unresolvable link, an anchor to a heading that has been reworded,
       # or a page in `nav` that was renamed fails the build instead of shipping.

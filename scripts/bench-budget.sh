@@ -16,7 +16,7 @@
 # that actually matters here, which is something turning a handful of syscalls
 # into a subprocess, a network call, or an O(n) walk of the event log.
 #
-# The budget is a contract about ORDER OF MAGNITUDE. See docs/performance.md for
+# The budget is a contract about ORDER OF MAGNITUDE. See docs/explanation/performance.md for
 # the measured baseline it was derived from and the headroom it carries.
 #
 # Usage: scripts/bench-budget.sh [budget_ms]
@@ -38,7 +38,7 @@ cd "$(dirname "$0")/.." || exit 1
 # 5x is for the runner, not the code: the budgeted path now spawns three
 # subprocesses (two `git rev-parse`, one `git hash-object`), and process spawn is
 # the most runner-sensitive thing in the whole measurement. See
-# docs/performance.md.
+# docs/explanation/performance.md.
 BUDGET_MS="${1:-100}"
 BENCH="lease/roundtrip_acquire_release"
 # Criterion slugifies the group and id into a directory pair.
@@ -95,7 +95,7 @@ means something structural changed on the lease path — a subprocess, a network
 call, an fsync, or a walk that grew with the event log. It is not the number to
 tune; it is the number to explain.
 
-See docs/performance.md for the baseline and what the budget is protecting.
+See docs/explanation/performance.md for the baseline and what the budget is protecting.
 EOF
 	exit 1
 fi

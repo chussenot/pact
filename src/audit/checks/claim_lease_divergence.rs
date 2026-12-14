@@ -52,7 +52,7 @@ pub struct ClaimDivergence {
 /// show` on the hot path, and measured against this repository's whole event log
 /// it would have warned zero times when moved to this offline source (100 acquire
 /// notes named a bead, 8 resolved, all 8 to their own acquirer). See
-/// [`crate::beads::interaction_assignees`] and `docs/audit.md`.
+/// [`crate::beads::interaction_assignees`] and `docs/reference/audit.md`.
 pub(in crate::audit) fn claim_divergences(
     repo_root: &std::path::Path,
     events: &[(usize, Event)],
@@ -206,7 +206,7 @@ pub(in crate::audit) fn findings(r: &CheckReport, out: &mut Vec<String>) {
              of one question — `bd update --claim` for who owns the work, `pact lease acquire` \n\
              for who may edit the files — and pact grants the second without consulting the \n\
              first. Assignees above are CURRENT, not as of the acquire, so a bead legitimately \n\
-             handed on later appears here too; see docs/audit.md."
+             handed on later appears here too; see docs/reference/audit.md."
                 .to_string(),
         );
     }

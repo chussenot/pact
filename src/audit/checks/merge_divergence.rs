@@ -143,7 +143,7 @@ pub(in crate::audit) fn findings(r: &CheckReport, out: &mut Vec<String>) {
              deferred to a merge no lease covered. git often merges such edits with NO conflict \n\
              marker when they are textually non-adjacent, which is the shape an additive change \n\
              to a shared enum or match statement has. Check those paths for duplicated arms, \n\
-             duplicated definitions, or a peer's change silently reverted — see docs/leases.md.",
+             duplicated definitions, or a peer's change silently reverted — see docs/explanation/leases.md.",
             r.merge_divergences.len()
         ));
     }

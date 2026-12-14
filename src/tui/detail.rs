@@ -671,7 +671,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     /// A repo with the fixture chain this repository's own log recorded:
-    /// orchestrator holds docs/tui.md, docs-story is refused it and subscribes
+    /// orchestrator holds docs/reference/tui.md, docs-story is refused it and subscribes
     /// 17 seconds later.
     fn repo() -> tempfile::TempDir {
         let tmp = tempfile::tempdir().unwrap();
@@ -683,16 +683,16 @@ mod tests {
             &[
                 serde_json::json!({
                     "at": "2026-08-14T14:30:00+00:00", "agent": "orchestrator",
-                    "kind": "acquired", "path": "docs/tui.md",
+                    "kind": "acquired", "path": "docs/reference/tui.md",
                 }),
                 serde_json::json!({
                     "at": "2026-08-14T14:37:25+00:00", "agent": "docs-story",
-                    "kind": "refused", "path": "docs/tui.md",
+                    "kind": "refused", "path": "docs/reference/tui.md",
                     "holder": "orchestrator", "holder_remaining_secs": 2393,
                 }),
                 serde_json::json!({
                     "at": "2026-08-14T14:37:42+00:00", "agent": "docs-story",
-                    "kind": "watched", "path": "docs/tui.md",
+                    "kind": "watched", "path": "docs/reference/tui.md",
                 }),
             ],
         );
@@ -701,7 +701,7 @@ mod tests {
             "watches.jsonl",
             &[serde_json::json!({
                 "at": "2026-08-14T14:37:42+00:00", "agent": "docs-story",
-                "kind": "watch", "path": "docs/tui.md",
+                "kind": "watch", "path": "docs/reference/tui.md",
             })],
         );
         tmp
@@ -773,10 +773,13 @@ mod tests {
     #[test]
     fn a_path_view_names_who_holds_it_who_held_it_and_who_is_blocked_on_it() {
         let tmp = repo();
-        let rows = path_rows(&store(tmp.path()), "docs/tui.md", now());
+        let rows = path_rows(&store(tmp.path()), "docs/reference/tui.md", now());
         let rendered = text(&rows);
 
-        assert!(rendered.starts_with("path  docs/tui.md"), "{rendered}");
+        assert!(
+            rendered.starts_with("path  docs/reference/tui.md"),
+            "{rendered}"
+        );
         // No lock file on disk, so the log is the only thing that knows.
         assert!(rendered.contains("nobody holds it now"), "{rendered}");
         assert!(
@@ -847,14 +850,14 @@ mod tests {
                 thread: None,
                 subject: Some("renamed foo()"),
                 body: "the signature lost its second parameter",
-                about: &["docs/tui.md".to_string()],
+                about: &["docs/reference/tui.md".to_string()],
                 notice: false,
             },
         )
         .unwrap();
         let id = sent[0].id.clone();
 
-        let rows = path_rows(&store(tmp.path()), "docs/tui.md", now());
+        let rows = path_rows(&store(tmp.path()), "docs/reference/tui.md", now());
         let rendered = text(&rows);
         assert!(rendered.contains("renamed foo()"), "{rendered}");
         assert!(rendered.contains("UNREAD by fleet"), "{rendered}");
@@ -868,7 +871,7 @@ mod tests {
         let tmp = repo();
         let rows = path_rows(
             &store(tmp.path()),
-            "docs/tui.md",
+            "docs/reference/tui.md",
             at("2026-08-14T16:00:00+00:00"),
         );
         let rendered = text(&rows);
@@ -924,7 +927,7 @@ mod tests {
             &["orchestrator".to_string()],
             msg::Draft {
                 thread: None,
-                subject: Some("docs/tui.md is stale"),
+                subject: Some("docs/reference/tui.md is stale"),
                 body: "three tabs, and enter is no longer the release key",
                 about: &[],
                 notice: false,
@@ -946,7 +949,7 @@ mod tests {
     #[test]
     fn enter_follows_the_link_on_the_selected_line() {
         let tmp = repo();
-        let mut app = app_on(tmp.path(), View::Path("docs/tui.md".to_string()));
+        let mut app = app_on(tmp.path(), View::Path("docs/reference/tui.md".to_string()));
 
         // The cursor lands on the first followable line, not on the title.
         assert_eq!(
@@ -967,7 +970,7 @@ mod tests {
         let mut app = app_on(tmp.path(), View::Agent("docs-story".to_string()));
         refresh(&mut app);
         assert!(
-            links(&app.detail.rows).contains(&View::Path("docs/tui.md".to_string())),
+            links(&app.detail.rows).contains(&View::Path("docs/reference/tui.md".to_string())),
             "{}",
             text(&app.detail.rows)
         );
@@ -978,7 +981,7 @@ mod tests {
     #[test]
     fn opening_a_path_view_mutates_nothing_on_disk() {
         let tmp = repo();
-        let mut app = app_on(tmp.path(), View::Path("docs/tui.md".to_string()));
+        let mut app = app_on(tmp.path(), View::Path("docs/reference/tui.md".to_string()));
         let before = snapshot(tmp.path());
 
         app.refresh_current_view();
@@ -996,7 +999,7 @@ mod tests {
     #[test]
     fn a_click_lands_on_the_row_it_hit() {
         let tmp = repo();
-        let mut app = app_on(tmp.path(), View::Path("docs/tui.md".to_string()));
+        let mut app = app_on(tmp.path(), View::Path("docs/reference/tui.md".to_string()));
         app.content_area = Rect::new(0, 3, 110, 20);
 
         assert_eq!(row_at(&app, 0, 3), Some(0));

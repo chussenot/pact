@@ -611,7 +611,7 @@ pub fn conflict_warning(repo_root: &Path) -> Option<String> {
 /// read-labels, issue status) that must only ever be asked through `bd`/`br`
 /// so a concurrent writer is never missed. `interactions.jsonl` is the
 /// opposite shape — an append-only, already-committed audit log
-/// (docs/architecture.md documents its exact JSON), the same kind of file
+/// (docs/explanation/architecture.md documents its exact JSON), the same kind of file
 /// `.pact/events.jsonl` is on pact's own side. Reading it is a diagnostic
 /// question, not a state mutation, and it is read here rather than through a
 /// `bd`/`br` subprocess because neither CLI exposes "list every actor that

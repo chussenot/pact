@@ -240,7 +240,7 @@ impl Expect {
     /// proportion threshold. That strictness is what makes the check
     /// meaningful rather than arbitrary: any looser rule needs a cutoff
     /// ("what fraction counts as worktrees?"), and a verdict that depends on a
-    /// cutoff nobody derived from data is exactly the failure docs/audit.md
+    /// cutoff nobody derived from data is exactly the failure docs/reference/audit.md
     /// records under the dangling-hash example. All-or-nothing is explainable
     /// in one sentence and cannot drift.
     pub(in crate::audit) fn satisfied_by(&self, invoked_from: &str) -> bool {

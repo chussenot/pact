@@ -372,7 +372,7 @@ pub(super) fn scan(repo_root: &Path) -> Result<Vec<(PathBuf, LeaseEntry)>> {
 /// List active leases, garbage-collecting expired ones as a side effect.
 /// `all` includes expired leases in the returned list (still GC'd from disk).
 ///
-/// The sweep is documented behaviour for `pact lease ls` (docs/leases.md), so
+/// The sweep is documented behaviour for `pact lease ls` (docs/explanation/leases.md), so
 /// it stays. Anything merely *asking* who holds what — `pact agents`, the TUI,
 /// `msg send`'s recipient check — must use [`peek`] instead (pact-rnc.19).
 /// Every lease on disk, plus the holds this call just reclaimed.

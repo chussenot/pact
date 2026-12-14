@@ -7,6 +7,12 @@
 # `leases.md` links to the page they point at, and needs no build step checked
 # into the repository.
 #
+# The pages are organised on the four Diátaxis axes — tutorials, how-to guides,
+# reference, explanation — as four directories, so the URL a reader is on says
+# what kind of page it is. Each directory opens with an `index.md` that says what
+# the quadrant is for; `navigation.indexes` below makes those the section landing
+# pages rather than a page named "Index" in the list.
+#
 # Built by `.github/workflows/docs.yml` on every push and pull request; deployed
 # to GitHub Pages from the default branch only. `mise run docs` builds it locally.
 
@@ -47,17 +53,63 @@ validation:
     anchors: warn
 
 theme:
-  name: mkdocs
-  locale: en
+  name: material
+  language: en
+  # Material's two schemes, following the operating system's preference and
+  # switchable by hand. The toggle is the only state the site stores.
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    # Every top-level quadrant is a section in the sidebar, not a dropdown: a
+    # reader should be able to see the other three kinds of page from any page.
+    - navigation.sections
+    - navigation.indexes
+    - navigation.tracking
+    - navigation.top
+    # The reference pages are long; a reader looking up one flag wants to see
+    # where they are in the page without scrolling back to the top.
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
 
-# MkDocs' defaults (meta, toc, tables, fenced_code) cover everything `docs/` uses
-# today. Page titles come from the front matter, so the navigation labels are the
-# titles the authors already wrote.
+# MkDocs' defaults (meta, toc, tables, fenced_code) cover the plain pages; the
+# rest are Material's, at the sizes this repository actually uses.
 markdown_extensions:
   - toc:
       permalink: true
+      title: On this page
   - tables
   - fenced_code
+  - admonition
+  - attr_list
+  - footnotes
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      # ```mermaid blocks become `<pre class="mermaid">`, which the script in
+      # docs/javascripts/mermaid.mjs draws. Rendering is client-side on purpose:
+      # the build fetches nothing, and a reader with no network still sees the
+      # diagram source rather than a hole.
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+extra_javascript:
+  - javascripts/mermaid.mjs
 
 # Two adjustments that keep the site faithful to `docs/` as GitHub renders it:
 # GitHub's heading ids (so the ~200 cross-page anchors mean the same thing in both
@@ -68,46 +120,51 @@ hooks:
 
 nav:
   - index.md
-  - Start here:
-      - install.md
-      - onboarding.md
-  - Concepts:
-      - architecture.md
-      - leases.md
-      - messaging.md
-      - watch.md
-      - plan.md
-      - fleet-patterns.md
+  - Tutorials:
+      - tutorials/index.md
+      - tutorials/coordinate-two-agents.md
+  - How-to guides:
+      - how-to/index.md
+      - how-to/install.md
+      - how-to/onboarding.md
+      - how-to/fleet-patterns.md
+      - how-to/testing.md
+      - how-to/development.md
   - Reference:
-      - cli.md
-      - mcp.md
-      - tui.md
-      - audit.md
-      - telemetry.md
-      - performance.md
-  - Contributing:
-      - development.md
-      - testing.md
-      - harness-detection.md
-  - Studies:
-      - studies/field-runs.md
-      - studies/dogfooding.md
-      - studies/experiments.md
-      - studies/system-one-triage.md
-      - studies/worktrunk.md
-      - studies/worktrunk-baseline-verdict.md
-      - studies/gitoxide-native-engine.md
-      - studies/collaborative-messaging-doltlite.md
-      - Adaptive agent fleet engineering:
-          - studies/adaptive-agent-fleet-engineering.md
-          - studies/adaptive-agent-fleet-engineering/architecture-decisions.md
-          - studies/adaptive-agent-fleet-engineering/event-model.md
-          - studies/adaptive-agent-fleet-engineering/metrics-catalog.md
-          - studies/adaptive-agent-fleet-engineering/phase-0-implementation-spec.md
-          - studies/adaptive-agent-fleet-engineering/implementation-roadmap.md
-          - studies/adaptive-agent-fleet-engineering/research-review.md
-          - studies/adaptive-agent-fleet-engineering/experiment-a.md
-          - studies/adaptive-agent-fleet-engineering/experiment-b.md
-          - studies/adaptive-agent-fleet-engineering/experiment-b-pilot.md
-          - studies/adaptive-agent-fleet-engineering/experiment-d.md
-          - studies/adaptive-agent-fleet-engineering/policy-chain-first-dispatch.md
+      - reference/index.md
+      - reference/cli.md
+      - reference/plan.md
+      - reference/audit.md
+      - reference/tui.md
+      - reference/mcp.md
+      - reference/telemetry.md
+  - Explanation:
+      - explanation/index.md
+      - explanation/architecture.md
+      - explanation/leases.md
+      - explanation/messaging.md
+      - explanation/watch.md
+      - explanation/harness-detection.md
+      - explanation/performance.md
+      - Studies:
+          - explanation/studies/field-runs.md
+          - explanation/studies/dogfooding.md
+          - explanation/studies/experiments.md
+          - explanation/studies/system-one-triage.md
+          - explanation/studies/worktrunk.md
+          - explanation/studies/worktrunk-baseline-verdict.md
+          - explanation/studies/gitoxide-native-engine.md
+          - explanation/studies/collaborative-messaging-doltlite.md
+          - Adaptive agent fleet engineering:
+              - explanation/studies/adaptive-agent-fleet-engineering.md
+              - explanation/studies/adaptive-agent-fleet-engineering/architecture-decisions.md
+              - explanation/studies/adaptive-agent-fleet-engineering/event-model.md
+              - explanation/studies/adaptive-agent-fleet-engineering/metrics-catalog.md
+              - explanation/studies/adaptive-agent-fleet-engineering/phase-0-implementation-spec.md
+              - explanation/studies/adaptive-agent-fleet-engineering/implementation-roadmap.md
+              - explanation/studies/adaptive-agent-fleet-engineering/research-review.md
+              - explanation/studies/adaptive-agent-fleet-engineering/experiment-a.md
+              - explanation/studies/adaptive-agent-fleet-engineering/experiment-b.md
+              - explanation/studies/adaptive-agent-fleet-engineering/experiment-b-pilot.md
+              - explanation/studies/adaptive-agent-fleet-engineering/experiment-d.md
+              - explanation/studies/adaptive-agent-fleet-engineering/policy-chain-first-dispatch.md

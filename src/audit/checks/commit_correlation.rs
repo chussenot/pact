@@ -408,7 +408,7 @@ pub(in crate::audit) fn scope(r: &CheckReport, out: &mut Vec<String>) -> bool {
         if r.commits_attributed == 0 && r.commits_unattributed > 0 {
             " — with none attributed, a commit counts as covered when ANY agent held the \
              path, so an agent working without a lease is invisible whenever a compliant peer \
-             holds it (see docs/audit.md)"
+             holds it (see docs/reference/audit.md)"
         } else {
             ""
         }

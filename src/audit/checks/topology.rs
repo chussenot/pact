@@ -131,7 +131,7 @@ pub(in crate::audit) fn findings(r: &CheckReport, out: &mut Vec<String>) {
             "The run did not use the topology it was asked to. Under an orchestrated-wave fleet \n\
              this usually means agents edited in their worktrees but ran pact from the main \n\
              checkout, so the lease/edit binding rests on convention — see \n\
-             docs/fleet-patterns.md."
+             docs/how-to/fleet-patterns.md."
                 .to_string(),
         );
     }

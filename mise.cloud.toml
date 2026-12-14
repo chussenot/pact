@@ -13,12 +13,12 @@
 # publish none, so theirs were recorded from the asset when the version was
 # pinned.
 [settings]
-# mkdocs is listed for a different reason from the rest: it is not a gate. It
-# only builds the documentation site (`mise run docs-build|docs-serve`), which a
-# cloud session does not touch — its pages are built and deployed by
+# uv is listed for a different reason from the rest: it is not a gate. It only
+# builds the documentation site (`mise run docs-build|docs-serve`), which a cloud
+# session does not touch — those pages are built and deployed by
 # `.github/workflows/docs.yml` — so it is left out rather than given a pinned
 # release URL it does not need.
-disable_tools = ["rust", "github:gastownhall/beads", "cargo:cocogitto", "shellcheck", "mr-boxington", "github:chussenot/recount", "pipx:mkdocs"]
+disable_tools = ["rust", "github:gastownhall/beads", "cargo:cocogitto", "shellcheck", "mr-boxington", "github:chussenot/recount", "uv"]
 
 [tools]
 "http:bd" = { version = "1.3.4", url = "https://github.com/gastownhall/beads/releases/download/v1.3.4/beads_1.3.4_linux_amd64.tar.gz", checksum = "sha256:175c26904bde3ff9168d2282ff6b56f17b17f60c22fa5acb3dacc9fb3465303a" }

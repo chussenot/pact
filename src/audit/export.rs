@@ -46,7 +46,7 @@ pub struct ExportReport {
     /// Here rather than in `pact doctor`, and that placement is forced rather
     /// than preferred. Answering this needs a real `bd list`, and `bd` takes a
     /// `.beads/.write.lock` to serve one — while `doctor` is exposed over MCP
-    /// as `pact_doctor`, which docs/mcp.md promises is strictly read-only and
+    /// as `pact_doctor`, which docs/reference/mcp.md promises is strictly read-only and
     /// `tests/mcp.rs::every_tool_call_leaves_the_repository_byte_identical`
     /// enforces byte-for-byte. A doctor check would have quietly broken that
     /// guarantee for every MCP observer. `--export` is CLI-only (MCP exposes
@@ -261,7 +261,7 @@ pub struct Movement {
 /// Reports movement and **never a verdict**. "Contention fell from 8 agents on
 /// one path to 3" is a fact; whether that was the module tree, the wave
 /// schedule or luck is not something the log can know. Scoring a run good or
-/// bad would need weights nobody derived from data — the failure docs/audit.md
+/// bad would need weights nobody derived from data — the failure docs/reference/audit.md
 /// already records — so the judgement stays with the reader and the exit code
 /// stays 0.
 #[derive(Debug, Serialize)]

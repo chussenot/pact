@@ -28,7 +28,7 @@
 //! The plan is not invented here either. Orchestrators already write one: 9 of 24
 //! beads in the quern run carry a structured `files:` / `group:` / `slug:` convention
 //! inside their descriptions. So the manifest is an EXPORT of a plan that exists,
-//! `bd list --json` is the export mechanism, and docs/plan.md shows the transform.
+//! `bd list --json` is the export mechanism, and docs/reference/plan.md shows the transform.
 //! One shell pipeline, no second copy to keep in step by hand.
 //!
 //! ## Deliberately out of scope
@@ -668,7 +668,7 @@ pub fn add(repo_root: &Path, bead: &str, from: &str, depends_on: &[String]) -> R
             "no dependency graph at {SNAPSHOT_PATH} — run `pact plan lint <manifest>` first"
         );
     };
-    let usage = |m: String| crate::output::exit_with(5, m); // usage error, see docs/cli.md
+    let usage = |m: String| crate::output::exit_with(5, m); // usage error, see docs/reference/cli.md
     let (has_bead, has_from) = {
         let known = snap.all_edges();
         (known.contains_key(bead), known.contains_key(from))

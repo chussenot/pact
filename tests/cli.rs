@@ -584,7 +584,7 @@ fn a_small_bare_ttl_warns_about_the_unit_and_still_succeeds() {
 }
 
 /// A bad `--ttl` stayed exit 5 when the grammar moved out of clap's
-/// `value_parser` into pact's own. Exit codes are API (docs/cli.md).
+/// `value_parser` into pact's own. Exit codes are API (docs/reference/cli.md).
 #[test]
 fn a_bad_ttl_is_still_a_usage_error() {
     let tmp = init_repo();
@@ -771,7 +771,7 @@ fn release_all_of_only_expired_leases_says_it_held_none() {
 
 // ------------------------------------------------ corrupt lock recovery
 
-/// pact-m7j.7.2: docs/leases.md documents `--steal`/`--force` as advisory
+/// pact-m7j.7.2: docs/explanation/leases.md documents `--steal`/`--force` as advisory
 /// overrides with no authorization check and no automatic notification to
 /// the displaced agent — "nothing stops an agent from editing a file it
 /// hasn't leased, the same way nothing stops you from `git push --force` over
@@ -4853,7 +4853,7 @@ fn two_different_files_sharing_a_basename_are_two_leases() {
 }
 
 /// `..` is folded lexically, never by `canonicalize()` — leasing a file that
-/// does not exist yet is a documented workflow (docs/leases.md), and
+/// does not exist yet is a documented workflow (docs/explanation/leases.md), and
 /// canonicalize fails on a missing path.
 #[test]
 fn a_dot_dot_path_and_a_lease_on_a_file_that_does_not_exist_both_resolve() {

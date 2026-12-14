@@ -101,7 +101,7 @@ pub struct Event {
     /// The log is append-only and wrong entries are never removed, so a
     /// correction is a new entry that points at the old ones. See
     /// `audit::ANNOTATION_KIND` for why that is the right shape and
-    /// docs/audit.md for the incident that produced the first one.
+    /// docs/reference/audit.md for the incident that produced the first one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covers_lines: Option<Vec<usize>>,
     /// `kind: "annotation"` only — who is asserting the correction.
@@ -200,7 +200,7 @@ pub struct Event {
     /// `kind: "acquired"`/`"stolen"` only — the git blob id of the leased
     /// path's content at the moment it was claimed, or `None` when the file
     /// did not exist yet (a lease on a file you are about to create is a
-    /// documented workflow, see docs/leases.md).
+    /// documented workflow, see docs/explanation/leases.md).
     ///
     /// Written with `git hash-object -w`, so the blob is retrievable
     /// afterwards and `pact watch`'s release-time diff can be computed against
@@ -430,7 +430,7 @@ pub struct Event {
     /// not ask an API which one is in force, and does not spawn anything to find
     /// out: see [`crate::harness::model`]. A declared field is only as good as
     /// the declaration, which is exactly why the recount contract in
-    /// docs/audit.md compares it against what a session record says actually
+    /// docs/reference/audit.md compares it against what a session record says actually
     /// ran, and treats a mismatch as orchestration drift rather than as an
     /// error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -449,7 +449,7 @@ pub struct Event {
     ///
     /// Expect this to be rare, by measurement rather than by pessimism: no Claude
     /// Code subagent's environment carries its own id (verified 2026-08-19,
-    /// docs/harness-detection.md), so it arrives only where a spawner or a harness
+    /// docs/explanation/harness-detection.md), so it arrives only where a spawner or a harness
     /// declares `PACT_HARNESS_SUBAGENT`.
     ///
     /// The id does exist on disk — it names the transcript file — and pact
@@ -478,7 +478,7 @@ pub struct Event {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder_bead: Option<String>,
     /// `kind: "merged"` only — the program name of the `--verify` command,
-    /// never its arguments (the `pact.beads.exec` rule in docs/telemetry.md).
+    /// never its arguments (the `pact.beads.exec` rule in docs/reference/telemetry.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify_command: Option<String>,
     /// `kind: "waited"` only — seconds the `--wait` spent, however many
@@ -1421,7 +1421,7 @@ pub fn recent(repo_root: &Path, limit: usize) -> Result<Vec<Event>> {
 ///
 /// Derived, never stored — the answer was always in `.pact/events.jsonl`, it
 /// just took hand-scanning `pact log` to get it. No registry, no new state, and
-/// nothing to keep in sync (see docs/architecture.md).
+/// nothing to keep in sync (see docs/explanation/architecture.md).
 #[derive(Debug, Clone)]
 pub struct Owner {
     pub agent: String,

@@ -118,7 +118,7 @@ pub struct MergeOutcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verify_secs: Option<f64>,
     /// The program the `--verify` command runs, never its arguments (the
-    /// `pact.beads.exec` rule in docs/telemetry.md); absent without `--verify`.
+    /// `pact.beads.exec` rule in docs/reference/telemetry.md); absent without `--verify`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verify_command: Option<String>,
     /// The tests the base already failed, when a red verify re-ran it, and the

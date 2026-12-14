@@ -66,7 +66,7 @@
 #   scripts/chaos.sh --repo /tmp/fleet --pids /tmp/fleet/pids --actions kill-holder
 #   scripts/chaos.sh … --time-unit sec        # duration AND gaps in seconds (tests)
 #
-# MUST NEVER RUN OUTSIDE A DISPOSABLE FLEET REPO. See docs/testing.md.
+# MUST NEVER RUN OUTSIDE A DISPOSABLE FLEET REPO. See docs/how-to/testing.md.
 
 set -euo pipefail
 

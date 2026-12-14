@@ -167,7 +167,7 @@ pub(in crate::audit) fn findings(r: &CheckReport, out: &mut Vec<String>) {
              cheapest fix is not a message: `pact watch add <path>` makes the next release tell \n\
              them automatically, and delivery rides `lease release`, which agents perform \n\
              reliably. Four fleet runs produced 0 voluntary agent-to-agent messages and 64 watch \n\
-             deliveries — see docs/watch.md."
+             deliveries — see docs/explanation/watch.md."
                 .to_string(),
         );
     }

@@ -63,7 +63,7 @@ const MAIL: &str = "mail";
 /// authored by an agent — a warning about six duplicate test functions that a peer
 /// needed to read.
 ///
-/// The fleet was not undisciplined; it was compliant. docs/watch.md tells agents to
+/// The fleet was not undisciplined; it was compliant. docs/explanation/watch.md tells agents to
 /// subscribe to interfaces they depend on but do not own, and the cost of following
 /// that advice is watchers × releases. So the better a fleet complies, the deeper it
 /// buries the one message worth reading — the same failure the protocol block warns
@@ -456,7 +456,7 @@ fn remember_read(repo_root: &Path, agent: &str, ids: &[String], now: &str) -> Re
 /// Once per (agent, message): `fresh` holds only ids the cursor did not already
 /// have, so a repeat read writes nothing. Watch notices never count — one recorded
 /// run delivered 369 of them, and the ledger's 5000-line cap is shared. Reads over
-/// MCP never reach here: they do not mark anything read (docs/mcp.md).
+/// MCP never reach here: they do not mark anything read (docs/reference/mcp.md).
 fn log_first_reads(
     repo_root: &Path,
     agent: &str,

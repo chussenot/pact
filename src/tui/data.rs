@@ -590,7 +590,7 @@ mod tests {
     }
 
     /// The chain this repo's own log recorded, verbatim (see pact-pyt.11):
-    /// docs-story is refused docs/tui.md, subscribes 17s later, and 20 minutes
+    /// docs-story is refused docs/reference/tui.md, subscribes 17s later, and 20 minutes
     /// on the release reaches it as a notice.
     fn refusal(
         at: &str,
@@ -623,12 +623,12 @@ mod tests {
                 "2026-08-14T14:30:00+00:00",
                 "orchestrator",
                 "acquired",
-                "docs/tui.md",
+                "docs/reference/tui.md",
             ),
             refusal(
                 "2026-08-14T14:37:25+00:00",
                 "docs-story",
-                "docs/tui.md",
+                "docs/reference/tui.md",
                 "orchestrator",
                 2393,
             ),
@@ -636,7 +636,7 @@ mod tests {
                 "2026-08-14T14:37:42+00:00",
                 "docs-story",
                 "watched",
-                "docs/tui.md",
+                "docs/reference/tui.md",
             ),
         ]
     }
@@ -690,7 +690,7 @@ mod tests {
             "2026-08-14T14:58:02+00:00",
             "orchestrator",
             "released",
-            "docs/tui.md",
+            "docs/reference/tui.md",
         ));
         write(tmp.path(), "events.jsonl", &grown);
 
@@ -711,7 +711,7 @@ mod tests {
             &[watch_line(
                 "2026-08-14T14:37:42+00:00",
                 "docs-story",
-                "docs/tui.md",
+                "docs/reference/tui.md",
             )],
         );
 
@@ -721,7 +721,7 @@ mod tests {
 
         let b = waiting.blocked.first().expect("one blocked agent");
         assert_eq!(b.agent, "docs-story");
-        assert_eq!(b.path, "docs/tui.md");
+        assert_eq!(b.path, "docs/reference/tui.md");
         assert_eq!(b.holder.as_deref(), Some("orchestrator"));
         assert_eq!(b.holder_remaining_secs, Some(2393));
         assert_eq!(b.waited_secs, 155);
@@ -737,7 +737,7 @@ mod tests {
         let mut log = contention_log();
         log.push(serde_json::json!({
             "at": "2026-08-14T14:58:02+00:00", "agent": "orchestrator", "kind": "notified",
-            "path": "docs/tui.md", "detail": null,
+            "path": "docs/reference/tui.md", "detail": null,
             "subscriber": "docs-story", "message_id": "pact-msg-3b28",
         }));
         write(tmp.path(), "events.jsonl", &log);
@@ -764,7 +764,7 @@ mod tests {
             "2026-08-14T14:39:00+00:00",
             "docs-story",
             "acquired",
-            "docs/tui.md",
+            "docs/reference/tui.md",
         ));
         write(tmp.path(), "events.jsonl", &log);
 
@@ -805,7 +805,7 @@ mod tests {
             "events.jsonl",
             &[serde_json::json!({
                 "at": "2026-08-14T14:30:00+00:00", "agent": "docs-story",
-                "kind": "refused", "path": "docs/tui.md", "detail": null,
+                "kind": "refused", "path": "docs/reference/tui.md", "detail": null,
             })],
         );
 
@@ -824,7 +824,7 @@ mod tests {
             log.push(refusal(
                 &format!("2026-08-14T14:38:{:02}+00:00", i * 15),
                 "docs-story",
-                "docs/tui.md",
+                "docs/reference/tui.md",
                 "orchestrator",
                 2393,
             ));
@@ -878,7 +878,7 @@ mod tests {
         store.refresh(tmp.path());
 
         assert_eq!(store.events_by_agent("orchestrator").len(), 2);
-        assert_eq!(store.events_by_path("docs/tui.md").len(), 3);
+        assert_eq!(store.events_by_path("docs/reference/tui.md").len(), 3);
         assert_eq!(store.feed(2).len(), 2);
         assert_eq!(store.parses, 1, "a slice re-parsed the log");
     }
@@ -892,7 +892,7 @@ mod tests {
         store.refresh(tmp.path());
         // docs-story's refusal and watch are the two most recent events on the
         // path; neither is custody.
-        let owner = store.owner_of("docs/tui.md").expect("a holder");
+        let owner = store.owner_of("docs/reference/tui.md").expect("a holder");
         assert_eq!(owner.agent, "orchestrator");
         assert_eq!(owner.kind, "acquired");
     }

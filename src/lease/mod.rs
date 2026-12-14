@@ -1,5 +1,5 @@
 //! Advisory file leases: atomic lock files under `.pact/leases/`, with TTL,
-//! steal, and re-entrant-refresh semantics. See docs/leases.md.
+//! steal, and re-entrant-refresh semantics. See docs/explanation/leases.md.
 
 mod context_stamp;
 mod lifecycle;

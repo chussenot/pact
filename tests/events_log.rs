@@ -333,7 +333,7 @@ fn two_branches_appending_events_merge_without_conflict() {
 /// The same proof for the MESSAGE store, which is the half that was missing.
 ///
 /// 0.9.0 made `.pact/messages.jsonl` committed but wrote no merge rule for it, so
-/// the per-worktree fleet pattern docs/fleet-patterns.md recommends — one worktree
+/// the per-worktree fleet pattern docs/how-to/fleet-patterns.md recommends — one worktree
 /// per agent, merged at wave end — would have hit a conflict on every wave, in the
 /// file agents use to warn each other. This is the regression test for that.
 #[test]

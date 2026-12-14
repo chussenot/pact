@@ -489,7 +489,7 @@ fn case_insensitive_fs() -> bool {
 /// splitting one mailbox in two.
 ///
 /// Lexical, never `canonicalize()`. A lease on a file that does not exist yet
-/// is a documented workflow — see docs/leases.md, "Working on a new file you
+/// is a documented workflow — see docs/explanation/leases.md, "Working on a new file you
 /// can't compile yet" — and `canonicalize` fails on a missing path, so it would
 /// break the case the feature was built for. `..` is folded here rather than by
 /// the filesystem, so a symlinked directory resolves by name; that is the same
@@ -540,7 +540,7 @@ arrives as ONE argument, because zsh does not word-split it.";
 /// Agents invented this pattern before pact had a word for it: in the quern run three
 /// holds were taken on `.beads` — a directory, not a file — to serialize their own bd
 /// writes. It worked, and it was the only non-file path leased in 57 acquires.
-/// docs/fleet-patterns.md now blesses it and gives it a home.
+/// docs/how-to/fleet-patterns.md now blesses it and gives it a home.
 pub const MUTEX_PREFIX: &str = ".pact/internal/";
 
 /// Is this lease a mutex rather than a claim on a file?
@@ -557,7 +557,7 @@ pub const MUTEX_PREFIX: &str = ".pact/internal/";
 /// A bare directory name like `.beads` has neither, so quern's own log cannot be
 /// reclassified after the fact — new runs using the prefix get clean statistics, and
 /// a legacy bare-directory lease keeps appearing as an ordinary path. Said out loud in
-/// docs/fleet-patterns.md rather than left as a surprise.
+/// docs/how-to/fleet-patterns.md rather than left as a surprise.
 pub fn is_mutex(path: &str) -> bool {
     path.starts_with(MUTEX_PREFIX) || path.ends_with('/')
 }

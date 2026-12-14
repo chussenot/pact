@@ -31,9 +31,9 @@ written**.
 
 `scripts/check-docs.sh` already checks, in both directions and in CI:
 
-- every subcommand and long flag against `docs/cli.md`'s Commands block
+- every subcommand and long flag against `docs/reference/cli.md`'s Commands block
 - every relative markdown link in `README.md` and `docs/`
-- every `pact doctor` check name against `docs/tui.md`
+- every `pact doctor` check name against `docs/reference/tui.md`
 
 Do not re-implement any of that, and do not report a finding that belongs to it.
 If you believe that script is wrong or has a gap, say so as a recommendation —

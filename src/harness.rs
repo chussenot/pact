@@ -20,11 +20,11 @@
 //!
 //! **Observed** facts come from the harness's own environment, when it exposes
 //! them. [`harness`] and [`harness_session`] are observed. What is observed is
-//! recorded in [`docs/harness-detection.md`], with the date of the capture and
+//! recorded in [`docs/explanation/harness-detection.md`], with the date of the capture and
 //! the exact variable name, because these variables are undocumented and
 //! reverse-engineered: they can vanish in any release of any harness.
 //!
-//! [`docs/harness-detection.md`]: https://github.com/chussenot/pact/blob/master/docs/harness-detection.md
+//! [`docs/explanation/harness-detection.md`]: https://github.com/chussenot/pact/blob/master/docs/explanation/harness-detection.md
 //!
 //! # Absence is a value; `"unknown"` is not
 //!
@@ -53,7 +53,7 @@
 /// beats a fingerprint that is guessing about it.
 ///
 /// The only fingerprint pact carries today is Claude Code's `CLAUDECODE=1`
-/// (observed 2026-08-19 in 2.1.235; see docs/harness-detection.md). Other
+/// (observed 2026-08-19 in 2.1.235; see docs/explanation/harness-detection.md). Other
 /// harnesses return `None` until someone captures and documents theirs — which
 /// is an invitation, not a limitation, and the doc page says so.
 ///
@@ -77,7 +77,7 @@ pub fn harness() -> Option<String> {
 ///
 /// `PACT_MODEL` or nothing. There is no fingerprint and there will not be one:
 /// see the module docs for why a declared model is the only honest one pact can
-/// record, and docs/fleet-patterns.md for the spawner-side pattern that makes
+/// record, and docs/how-to/fleet-patterns.md for the spawner-side pattern that makes
 /// the declaration cheap.
 pub fn model() -> Option<String> {
     declared("PACT_MODEL")
@@ -140,7 +140,7 @@ pub fn harness_session() -> Option<String> {
 /// internals to label its own log entries is a coupling nobody wants to own.
 /// Every function here is a `std::env::var` call and nothing else — that is a
 /// property of the module, not an accident of what was convenient — and
-/// docs/fleet-patterns.md tells fleets the same thing rather than suggesting they
+/// docs/how-to/fleet-patterns.md tells fleets the same thing rather than suggesting they
 /// scrape it themselves.
 ///
 /// **What that leaves is a statement about the contract, not a forecast about a
@@ -451,7 +451,7 @@ mod tests {
                 "harness.rs must resolve everything from the environment, and this \
                  reaches outside the process: {forbidden}. The subagent id is on \
                  disk and pact still does not go and get it — see \
-                 `harness_subagent` and docs/harness-detection.md."
+                 `harness_subagent` and docs/explanation/harness-detection.md."
             );
         }
     }

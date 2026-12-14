@@ -1,13 +1,13 @@
 #!/bin/bash
 # SessionStart hook for a Claude Code cloud session: make a fresh container the
-# contributor's machine docs/development.md describes, so `mise run check`, `bd`
+# contributor's machine docs/how-to/development.md describes, so `mise run check`, `bd`
 # and pact itself work from the session's first command.
 # Runs only in the cloud (CLAUDE_CODE_REMOTE=true); a laptop keeps its own setup.
 # Idempotent: every step is skipped or a no-op when already done, and the
 # container's state is snapshotted after the hook, so later sessions pay only for
 # what changed.
 #
-# What it does, and why (docs/development.md, "Cloud sessions"):
+# What it does, and why (docs/how-to/development.md, "Cloud sessions"):
 #   1. mise, pinned, from its GitHub release.
 #   2. MISE_ENV=cloud, so mise.cloud.toml supplies mise.toml's tools from pinned
 #      release URLs: the sandbox's api.github.com answers only for this
@@ -147,7 +147,7 @@ for h in index.crates.io static.crates.io static.rust-lang.org docs.rs github.co
   case "$code" in 000 | "") blocked="$blocked $h" ;; esac
 done
 if [ -n "$blocked" ]; then
-  network="blocked by the egress policy:$blocked. cargo needs crates.io, rustup static.rust-lang.org, and the pinned tools github.com and release-assets.githubusercontent.com; the environment's allowed domains are the fix (docs/development.md, Cloud sessions)."
+  network="blocked by the egress policy:$blocked. cargo needs crates.io, rustup static.rust-lang.org, and the pinned tools github.com and release-assets.githubusercontent.com; the environment's allowed domains are the fix (docs/how-to/development.md, Cloud sessions)."
 else
   network="every host the work depends on answers (crates.io, rust-lang, docs.rs, GitHub releases)."
 fi

@@ -26,7 +26,7 @@ struct LogEvent {
 
 /// pact-rnc.13: lease events and messages in ONE chronological stream, so
 /// nobody has to `ls .pact/leases/` and `bd list --json | jq` to find out what
-/// happened — the anti-pattern docs/architecture.md warns against.
+/// happened — the anti-pattern docs/explanation/architecture.md warns against.
 ///
 /// The two halves have different histories and that is fine, not an error:
 /// messages are derived from bd, so they go back as far as the repo does, while

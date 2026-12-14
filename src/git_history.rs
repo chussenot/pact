@@ -279,7 +279,7 @@ fn head_short_uncached(repo_root: &Path) -> Option<String> {
 /// `acquired` and `released` row costs a `git rev-parse`. Measured, that one
 /// subprocess is **85% of an append on the lease hot path**: the same append with
 /// a non-boundary kind is 444 us against 2.95 ms
-/// ([the numbers](../docs/performance.md)).
+/// ([the numbers](../docs/explanation/performance.md)).
 ///
 /// It buys nothing for a single-path `lease acquire`, which writes one event and
 /// therefore spawns once either way. It buys a lot for the batching the protocol

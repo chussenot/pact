@@ -58,7 +58,7 @@ through MCP does **not** mark it read, so the recipient still owes it a look
 and the sender will still see it as undelivered. Every mutation — acquiring or
 releasing a lease, sending a message, marking one read — goes through the pact
 CLI protocol below, because a claim no working agent stands behind is worse
-than no claim. See `docs/mcp.md`.
+than no claim. See `docs/reference/mcp.md`.
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:6cd5cc61 -->
 ## Beads Issue Tracker

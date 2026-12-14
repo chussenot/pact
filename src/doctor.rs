@@ -788,7 +788,7 @@ fn retry_budget_check(root: &Path) -> DoctorCheck {
 ///
 /// It is also, deliberately, how a user TESTS a fingerprint. The variables
 /// `crate::harness` reads are undocumented and reverse-engineered (see
-/// docs/harness-detection.md); anyone adding a fingerprint for another harness
+/// docs/explanation/harness-detection.md); anyone adding a fingerprint for another harness
 /// needs a way to see what pact resolved without acquiring a lease and reading
 /// the log back, and this is it.
 ///
@@ -1129,7 +1129,7 @@ fn copied_state_in_worktree(ctx: &repo::RepoContext) -> Vec<String> {
 /// - a lease with no worktree metadata — an ordinary checkout with no linked
 ///   worktrees, or an older lock file predating that field — falls back to
 ///   its `path`. The exact file is not required to exist: leasing a file that
-///   does not exist yet is a documented workflow (docs/leases.md, "Working on
+///   does not exist yet is a documented workflow (docs/explanation/leases.md, "Working on
 ///   a new file you can't compile yet"), and that workflow always happens
 ///   inside a directory that already exists (`src/parser.rs` inside a real
 ///   `src/`). So the bar is lower — does the path's PARENT directory exist
@@ -1749,7 +1749,7 @@ mod tests {
     }
 
     /// Two contracts in one line. The check must EXIST in both builds, because
-    /// `scripts/check-docs.sh` compares doctor's names against docs/tui.md as
+    /// `scripts/check-docs.sh` compares doctor's names against docs/reference/tui.md as
     /// an exact set and only the default build is walked there. And it must
     /// never fail: `healthy` feeds doctor's exit code, and telemetry — of all
     /// things — does not get to change an exit code that the protocol tells

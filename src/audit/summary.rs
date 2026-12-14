@@ -455,7 +455,7 @@ pub struct Summary {
     /// Deliberately not inferred from merge-commit shape, which was the
     /// obvious heuristic and is a bad one: a repo that merges ordinary feature
     /// branches has exactly the same commit shape, so the hint would fire on
-    /// most repositories and mean nothing. docs/audit.md already records what
+    /// most repositories and mean nothing. docs/reference/audit.md already records what
     /// that costs — "a metric that returns the same answer regardless of the
     /// behaviour it claims to measure is worse than no metric, because it
     /// looks like evidence". `has_worktrees` is a fact about this repository
@@ -764,12 +764,12 @@ pub fn summary(
 /// counts beside it, and for the same reason: a run that genuinely did not contend
 /// is a measurement, not a gap. megablast recorded zero refusals across 20 agents
 /// with the instrumentation compiled in, and that zero is what
-/// docs/fleet-patterns.md cites as evidence that wave scheduling pre-resolves
+/// docs/how-to/fleet-patterns.md cites as evidence that wave scheduling pre-resolves
 /// contention.
 ///
 /// The one thing it cannot distinguish is a log written before the `refused` kind
 /// existed at all, which also reads as zero. `pact_version` on the events is how to
-/// tell, and docs/audit.md says so — making the whole struct optional to encode it
+/// tell, and docs/reference/audit.md says so — making the whole struct optional to encode it
 /// would have cost `--compare` the ability to track the ratio, which is the only
 /// form in which these numbers mean anything.
 fn contention_stats(events: &[(usize, Event)]) -> Contention {
@@ -811,7 +811,7 @@ pub fn render_summary(s: &Summary) -> String {
             "no coordination history yet{}{declared}\n\n\
              .pact/events.jsonl is written by the lease commands; run one and it appears. \
              If this repository HAS been used, the log may predate events-log preservation \
-             — see docs/audit.md.",
+             — see docs/reference/audit.md.",
             if s.unparseable_lines > 0 {
                 format!(" ({} unreadable line(s))", s.unparseable_lines)
             } else {
@@ -831,7 +831,7 @@ pub fn render_summary(s: &Summary) -> String {
     if s.context.is_empty() {
         out.push(
             "  context  none recorded — behaviour here cannot be told apart from instruction \
-             (`pact context set`, docs/audit.md)"
+             (`pact context set`, docs/reference/audit.md)"
                 .to_string(),
         );
     } else {
@@ -1104,7 +1104,7 @@ pub fn render_summary(s: &Summary) -> String {
                 // value was measured from the log; this one was asserted by
                 // whoever launched the agent, and a reader comparing models
                 // across a fleet has to know which kind of claim they are
-                // reading. docs/audit.md carries the same warning at length.
+                // reading. docs/reference/audit.md carries the same warning at length.
                 if let Some(m) = &a.model {
                     parts.push(format!("model {m} (declared)"));
                 }

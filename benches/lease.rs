@@ -26,7 +26,7 @@
 //! No `bd`. Every benchmark runs against a tempdir with no Beads workspace, so
 //! nothing in the measured region can reach a backend. `pact msg` costs are a
 //! different question with a different answer (a subprocess, tens of
-//! milliseconds) and belong in their own measurement — see docs/performance.md.
+//! milliseconds) and belong in their own measurement — see docs/explanation/performance.md.
 //!
 //! ## Every repo here is seeded to the log's steady state, and that is the point
 //!
@@ -273,7 +273,7 @@ fn bench_lease_ops(c: &mut Criterion) {
 
     // THE BUDGETED ONE. A full claim-and-hand-back cycle is what an agent actually
     // costs the fleet per file it touches, so it is the number
-    // docs/performance.md commits to.
+    // docs/explanation/performance.md commits to.
     //
     // Deliberately a file that EXISTS, in a real git checkout. In the crucible run
     // 56 of 58 acquires were of existing files and only 2 were of paths about to be

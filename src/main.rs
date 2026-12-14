@@ -127,7 +127,7 @@ fn main() {
         //
         // EXCEPT `mcp serve`, and the exception is a contract rather than a
         // tidiness preference. That surface promises to be "strictly read-only" —
-        // in the server's own advertised instructions, in docs/mcp.md and in the
+        // in the server's own advertised instructions, in docs/reference/mcp.md and in the
         // protocol block agents read — and `tests/mcp.rs` enforces it by
         // asserting the repository is BYTE-IDENTICAL after every tool call. It
         // caught this: the touch wrote `.pact/activity/observer` and three of

@@ -30,7 +30,7 @@ struct Whoami {
     problems: Vec<String>,
 }
 
-/// `pact-juz.2`: `pact`'s own `--actor=<agent>` attribution (docs/messaging.md)
+/// `pact-juz.2`: `pact`'s own `--actor=<agent>` attribution (docs/explanation/messaging.md)
 /// only covers bd calls pact itself makes — `lease`/`msg`'s own mutations. It
 /// never reaches `bd ready`/`bd update --claim`/`bd close`, which AGENTS.md's
 /// managed Quick Reference tells every agent to run directly. Confirmed on a
@@ -40,7 +40,7 @@ struct Whoami {
 /// the same run — because none of those direct `bd` calls carried `--actor`
 /// or had `BEADS_ACTOR` set, so bd fell through to its own next precedence
 /// tier. `--actor` > `$BEADS_ACTOR` > `git user.name` > `$USER` is bd's own
-/// documented order (docs/messaging.md); this is the copy-pasteable fix for
+/// documented order (docs/explanation/messaging.md); this is the copy-pasteable fix for
 /// the middle tier, not a new mechanism pact invented.
 fn beads_actor_hint(agent: Option<&str>, repo_root: Option<&Path>) -> Option<String> {
     let agent = agent?;

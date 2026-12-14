@@ -719,7 +719,7 @@ const RUNTIME_IGNORE_RULES: &[&str] = &[
     // it after the run. The handoff-coverage line of `pact audit` asks which closed
     // beads had dependents and said nothing to them, and that question cannot be
     // answered from a file the clone did not get. The orchestrator's own input
-    // manifest stays a build artifact, exactly as docs/plan.md says — this is
+    // manifest stays a build artifact, exactly as docs/reference/plan.md says — this is
     // pact's linted copy of it, not the manifest.
     "!.pact/plan.json",
 ];
@@ -1058,7 +1058,7 @@ mod tests {
     /// needs a `!` negation in the ignore rules and a union merge driver. They were
     /// maintained by hand and drifted exactly once — the message store became
     /// committed with no merge rule, so the per-worktree fleet pattern
-    /// docs/fleet-patterns.md recommends would have conflicted on every wave.
+    /// docs/how-to/fleet-patterns.md recommends would have conflicted on every wave.
     #[test]
     fn every_committed_file_is_both_un_ignored_and_union_merged() {
         for path in COMMITTED_APPEND_ONLY {

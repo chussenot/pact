@@ -682,7 +682,7 @@ fn a_dry_run_touches_nothing_but_its_log() {
 // ------------------------------------------------------- faults, for real
 
 /// lock-vandal must produce exactly the shape pact documents as corrupt, and
-/// pact must then behave the way docs/leases.md says it does: a plain acquire
+/// pact must then behave the way docs/explanation/leases.md says it does: a plain acquire
 /// refuses with exit 2, and `--steal` gets through.
 #[test]
 fn lock_vandal_produces_the_documented_corrupt_lease_path() {

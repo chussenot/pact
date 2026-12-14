@@ -9,14 +9,14 @@
 # needles; this is the same guard for the README and docs/.
 #
 # Four checks, in the bead's order of value per line:
-#   1. every subcommand and flag the real CLI exposes is in docs/cli.md's Commands block
+#   1. every subcommand and flag the real CLI exposes is in docs/reference/cli.md's Commands block
 #      (built with every optional feature on, so `ui` and `mcp` count)
 #      (and, in reverse, nothing in that block has stopped existing)
 #      (1b: and for a flag taking an enum, the VALUES match clap's own list —
 #       pact-zr4, added after `gate-order` went into the parser while cli.md's
 #       hand-written list stayed one short and nothing said so)
 #   2. every relative markdown link in README.md and docs/ resolves to a real file
-#   3. every `pact doctor` check name is named in docs/tui.md's Doctor section
+#   3. every `pact doctor` check name is named in docs/reference/tui.md's Doctor section
 #   4. every page in docs/ is listed in mkdocs.yml's nav, and vice versa — the
 #      published site (GitHub Pages, `.github/workflows/docs.yml`) is built from
 #      that list, and MkDocs only logs an unlisted page at INFO before building
@@ -170,7 +170,7 @@ walk ""
 # ------------------------------------------------ 1. cli.md Commands block
 
 # The fenced block right after the "## Commands" heading, which lives in
-# docs/cli.md. It used to be in README.md; when the README was reduced to
+# docs/reference/cli.md. It used to be in README.md; when the README was reduced to
 # reasoning and the reference moved out, this guard was the first thing to
 # break — which is the correct outcome, because a checker that silently stops
 # finding what it checks is worse than one that fails loudly.
@@ -178,9 +178,9 @@ block=$(awk '
 	/^## Commands$/      { want=1; next }
 	want && /^```/       { infence = !infence; if (!infence) exit; next }
 	infence              { print }
-' docs/cli.md)
+' docs/reference/cli.md)
 
-[ -n "$block" ] || { problem "docs/cli.md has no fenced code block under '## Commands'"; exit 1; }
+[ -n "$block" ] || { problem "docs/reference/cli.md has no fenced code block under '## Commands'"; exit 1; }
 
 for i in "${!flags[@]}"; do
 	f=${flags[$i]}
@@ -189,12 +189,12 @@ for i in "${!flags[@]}"; do
 	# who finds `-n <count>` in cli.md has found the flag.
 	grep -qF -- "$f" <<<"$block" && continue
 	[ -n "$s" ] && grep -qE -- "(^|[^[:alnum:]-])$s([^[:alnum:]-]|$)" <<<"$block" && continue
-	problem "flag $f exists in the CLI but is not in docs/cli.md's Commands block"
+	problem "flag $f exists in the CLI but is not in docs/reference/cli.md's Commands block"
 done
 
 for c in "${commands[@]}"; do
 	grep -qE "^pact $c([[:space:]]|$)" <<<"$block" ||
-		problem "\`pact $c\` exists but is not in docs/cli.md's Commands block"
+		problem "\`pact $c\` exists but is not in docs/reference/cli.md's Commands block"
 done
 
 # Reverse direction — CI must fail when the docs *reference* something that does
@@ -204,13 +204,13 @@ while IFS= read -r line; do
 	invocation=$(sed -E 's/^pact //; s/[[:space:]]*[-<[(].*$//; s/[[:space:]]+$//' <<<"$line")
 	[ -n "$invocation" ] || continue
 	printf '%s\n' "${commands[@]}" | grep -qxF "$invocation" ||
-		problem "docs/cli.md's Commands block documents \`pact $invocation\`, which the CLI does not have"
+		problem "docs/reference/cli.md's Commands block documents \`pact $invocation\`, which the CLI does not have"
 done < <(grep '^pact ' <<<"$block")
 
 for f in $(grep -oE -- '--[a-z][a-z0-9-]*' <<<"$block" | sort -u); do
 	is_global "$f" && continue
 	seen_flag "$f" ||
-		problem "docs/cli.md's Commands block documents $f, which the CLI does not have"
+		problem "docs/reference/cli.md's Commands block documents $f, which the CLI does not have"
 done
 
 # ------------------------------- 1b. enumerated flag values in that block
@@ -236,11 +236,11 @@ for f in "${!flag_values[@]}"; do
 
 	for v in ${flag_values[$f]}; do
 		printf '%s\n' $documented | grep -qxF "$v" ||
-			problem "docs/cli.md lists $f values but omits \`$v\`, which the CLI accepts"
+			problem "docs/reference/cli.md lists $f values but omits \`$v\`, which the CLI accepts"
 	done
 	for v in $documented; do
 		printf '%s\n' ${flag_values[$f]} | grep -qxF "$v" ||
-			problem "docs/cli.md lists \`$v\` for $f, which the CLI does not accept"
+			problem "docs/reference/cli.md lists \`$v\` for $f, which the CLI does not accept"
 	done
 done
 
@@ -301,7 +301,7 @@ done < <(grep -roE '\]\([^):]+\)' README.md docs/ | sed 's/](/:/; s/)$//')
 doctor_names=$(pact doctor --json 2>/dev/null | sed -nE 's/.*"name": "(.*)",?$/\1/p')
 [ -n "$doctor_names" ] || { problem "\`pact doctor --json\` emitted no check names"; exit 1; }
 
-# docs/tui.md's Doctor section lists the check names VERBATIM in backticks, so
+# docs/reference/tui.md's Doctor section lists the check names VERBATIM in backticks, so
 # this is an exact set comparison in both directions.
 #
 # It used to be prose, matched by "any word of the name, 4+ chars, appears in
@@ -310,8 +310,8 @@ doctor_names=$(pact doctor --json 2>/dev/null | sed -nE 's/.*"name": "(.*)",?$/\
 # deleting a whole check's sentence passed too, because words like "files" and
 # "current" survived elsewhere in the paragraph. A verbatim list is what makes
 # the comparison exact, and it is better documentation than the prose was.
-tui_doctor=$(awk '/^###?[[:space:]]+Doctor[[:space:]]*$/ {inside=1; next} inside && /^#/ {exit} inside' docs/tui.md)
-[ -n "$tui_doctor" ] || { problem "docs/tui.md has no Doctor section to check against"; exit 1; }
+tui_doctor=$(awk '/^###?[[:space:]]+Doctor[[:space:]]*$/ {inside=1; next} inside && /^#/ {exit} inside' docs/reference/tui.md)
+[ -n "$tui_doctor" ] || { problem "docs/reference/tui.md has no Doctor section to check against"; exit 1; }
 # Only the "| Check |" table — the same section carries a keybindings table
 # whose first cell is also backticked, and `r` is not a doctor check.
 documented=$(awk -F'|' '
@@ -319,11 +319,11 @@ documented=$(awk -F'|' '
 	intable && !/^\|/ {exit}
 	intable && $2 ~ /`/ {gsub(/^[[:space:]]*`|`[[:space:]]*$/, "", $2); print $2}
 ' <<<"$tui_doctor" | sort -u)
-[ -n "$documented" ] || { problem "docs/tui.md's Doctor section names no checks in backticks"; exit 1; }
+[ -n "$documented" ] || { problem "docs/reference/tui.md's Doctor section names no checks in backticks"; exit 1; }
 
 while IFS= read -r name; do
 	grep -qxF -- "$name" <<<"$documented" ||
-		problem "doctor check \"$name\" is not named in docs/tui.md's Doctor section"
+		problem "doctor check \"$name\" is not named in docs/reference/tui.md's Doctor section"
 done <<<"$doctor_names"
 
 # The reverse direction, which the criterion asks for and the prose version
@@ -331,7 +331,7 @@ done <<<"$doctor_names"
 # a removed flag still listed in README, already guarded both ways above.
 while IFS= read -r name; do
 	grep -qxF -- "$name" <<<"$doctor_names" ||
-		problem "docs/tui.md documents doctor check \"$name\", which \`pact doctor\` does not emit"
+		problem "docs/reference/tui.md documents doctor check \"$name\", which \`pact doctor\` does not emit"
 done <<<"$documented"
 
 # ------------------------------------------------------ 4. the published nav
