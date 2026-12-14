@@ -1493,14 +1493,19 @@ mod tests {
     #[test]
     fn the_screen_works_with_no_pact_agent_set() {
         let tmp = fixture();
+        // A short path on purpose: this test is about the operator having no
+        // identity, not about the Path column's width. The column clips around
+        // twenty characters at 120 columns, which `docs/reference/tui.md` now
+        // exceeds — `the_grace_bound_survives_at_a_real_terminal_width` above is
+        // where clipping is the subject.
         let mut app = app(
             tmp.path(),
             None,
-            vec![entry("orchestrator", "docs/reference/tui.md", 600)],
+            vec![entry("orchestrator", "src/tui.rs", 600)],
         );
         let rendered = drawn(&mut app, 120, 22);
         assert!(rendered.contains("orchestrator"), "{rendered}");
-        assert!(rendered.contains("docs/reference/tui.md"), "{rendered}");
+        assert!(rendered.contains("src/tui.rs"), "{rendered}");
     }
 
     /// The roster re-sorts by recency on every tick, so the cursor has to hold
