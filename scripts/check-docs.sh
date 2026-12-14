@@ -8,7 +8,7 @@
 # The managed AGENTS.md block already has a unit test asserting its command
 # needles; this is the same guard for the README and docs/.
 #
-# Three checks, in the bead's order of value per line:
+# Four checks, in the bead's order of value per line:
 #   1. every subcommand and flag the real CLI exposes is in docs/cli.md's Commands block
 #      (built with every optional feature on, so `ui` and `mcp` count)
 #      (and, in reverse, nothing in that block has stopped existing)
@@ -17,6 +17,10 @@
 #       hand-written list stayed one short and nothing said so)
 #   2. every relative markdown link in README.md and docs/ resolves to a real file
 #   3. every `pact doctor` check name is named in docs/tui.md's Doctor section
+#   4. every page in docs/ is listed in mkdocs.yml's nav, and vice versa — the
+#      published site (GitHub Pages, `.github/workflows/docs.yml`) is built from
+#      that list, and MkDocs only logs an unlisted page at INFO before building
+#      without it
 #
 # The CLI inventory is walked out of `--help` at runtime rather than hardcoded:
 # a hardcoded list is the same drift problem one level down.
@@ -267,6 +271,18 @@ while IFS= read -r hit; do
 	# and none were verified. GitHub slugs a heading by lowercasing it, dropping
 	# anything that is not a word character, space or hyphen, then joining on
 	# hyphens; reproduce that rather than guessing.
+	#
+	# ONE hyphen per space, never a collapsed run: GitHub turns each space into
+	# its own hyphen, so `## Run 4 — crucible: built to hurt` anchors as
+	# `#run-4--crucible-built-to-hurt` — the em dash is dropped and the two
+	# spaces around it survive as two hyphens. Collapsing (which this did until
+	# the docs site needed the same ids MkDocs generates) computed
+	# `#run-4-crucible-built-to-hurt` instead, so thirteen links to headings
+	# containing a dash or a `--flag` passed this check for months while landing
+	# on the right page and scrolling to nothing, on github.com as well as on the
+	# published site. `scripts/mkdocs_hooks.py` implements the same algorithm for
+	# the site; the two have to agree, which is why they are both spelled out.
+	#
 	# `-e`, because a fragment can legitimately start with a hyphen —
 	# `#--check-stale-holds` is a heading named after a flag, and without this grep
 	# reads it as an option and reports the anchor missing when it is right there.
@@ -274,7 +290,7 @@ while IFS= read -r hit; do
 		grep -E '^#{1,6}[[:space:]]' "$path" |
 			sed -E 's/^#+[[:space:]]*//; s/[[:space:]]+$//' |
 			tr 'A-Z' 'a-z' |
-			sed -E 's/`//g; s/[^a-z0-9 _-]//g; s/[[:space:]]+/-/g'
+			sed -E 's/`//g; s/[^a-z0-9 _-]//g; s/[[:space:]]/-/g'
 	) || problem "$src links to $link, but $path has no heading anchored #$frag"
 done < <(grep -roE '\]\([^):]+\)' README.md docs/ | sed 's/](/:/; s/)$//')
 
@@ -318,6 +334,33 @@ while IFS= read -r name; do
 		problem "docs/tui.md documents doctor check \"$name\", which \`pact doctor\` does not emit"
 done <<<"$documented"
 
+# ------------------------------------------------------ 4. the published nav
+
+# GitHub Pages builds the site from mkdocs.yml's `nav`, which lists pages by hand
+# because that list IS the reading order (Start here, Concepts, Reference,
+# Studies) and an alphabetical walk of the directory tree is not. The cost of a
+# hand-written list is exactly one thing: a page that exists and is not in it.
+# MkDocs reports that at INFO — "The following pages exist in the docs directory,
+# but are not included in the 'nav' configuration" — and then builds the site
+# without it, so `strict` does not catch it and nothing else would either. The
+# page would be readable on github.com and absent from the docs site.
+#
+# Both directions, like the CLI inventory: a nav entry naming a file that was
+# renamed is a hard build failure, and this catches it without running MkDocs.
+nav_pages=$(awk '/^nav:/ {inside=1; next} inside && /^[^[:space:]#]/ {exit} inside' mkdocs.yml |
+	grep -oE '[A-Za-z0-9._/-]+\.md' | sort -u)
+[ -n "$nav_pages" ] || { problem "mkdocs.yml has no nav entries to check against"; exit 1; }
+on_disk=$(find docs -name '*.md' | sed 's|^docs/||' | sort -u)
+
+while IFS= read -r page; do
+	grep -qxF -- "$page" <<<"$on_disk" ||
+		problem "mkdocs.yml's nav lists docs/$page, which does not exist"
+done <<<"$nav_pages"
+while IFS= read -r page; do
+	grep -qxF -- "$page" <<<"$nav_pages" ||
+		problem "docs/$page is not in mkdocs.yml's nav, so the published site would leave it out"
+done <<<"$on_disk"
+
 # ---------------------------------------------------------------------------
 
 if [ $fail -eq 0 ]; then
@@ -326,8 +369,8 @@ if [ $fail -eq 0 ]; then
 	# fails. If this drops to 0 because clap changed how it renders
 	# `[possible values]`, the line says so before anybody has to notice that a
 	# whole class of drift stopped being caught.
-	printf 'docs ok: %d commands, %d flags (%d enumerated), %d doctor checks, all links resolve\n' \
+	printf 'docs ok: %d commands, %d flags (%d enumerated), %d doctor checks, %d pages published, all links resolve\n' \
 		"${#commands[@]}" "${#flags[@]}" "${#flag_values[@]}" \
-		"$(wc -l <<<"$doctor_names")"
+		"$(wc -l <<<"$doctor_names")" "$(wc -l <<<"$on_disk")"
 fi
 exit $fail

@@ -7,7 +7,7 @@ audience: contributors
 # Experiment A on pact-bench
 
 Bead `pact-2bn.3`; protocol in the study's
-[§14 A — Agent scaling](../adaptive-agent-fleet-engineering.md#a-agent-scaling).
+[§14 A — Agent scaling](../adaptive-agent-fleet-engineering.md#a--agent-scaling).
 Everything in sections 1–4 was written before the first run.
 
 ## 1. Hypothesis and scope

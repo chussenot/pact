@@ -1,0 +1,113 @@
+# The published documentation site: https://chussenot.github.io/pact/
+#
+# `docs/` is the source of truth and stays plain GitHub-flavoured markdown — the
+# same files render on github.com, so this file adds a site around them and never
+# rewrites them. That is the whole reason MkDocs is here: it reads the YAML front
+# matter these pages already carry (`title`, `description`, `audience`), rewrites
+# `leases.md` links to the page they point at, and needs no build step checked
+# into the repository.
+#
+# Built by `.github/workflows/docs.yml` on every push and pull request; deployed
+# to GitHub Pages from the default branch only. `mise run docs` builds it locally.
+
+site_name: pact
+site_description: >-
+  Coordination for coding agents working in the same repository — leases on
+  paths, mail between agents, and the protocol that makes a fleet's record
+  trustworthy.
+# Project Pages, so the path prefix is the repository name. `site_url` is what
+# makes search results and canonical links absolute; a wrong value here does not
+# fail the build, it silently ships links to the wrong host.
+site_url: https://chussenot.github.io/pact/
+repo_url: https://github.com/chussenot/pact
+repo_name: chussenot/pact
+# Every page gets an "edit this page" link straight to the markdown it came from.
+edit_uri: edit/master/docs/
+
+docs_dir: docs
+# Generated output goes where every other generated artifact goes, so `git
+# status` stays clean without a new ignore rule and `cargo clean` cleans it too.
+site_dir: target/docs
+
+# Warnings are failures here, and in CI: MkDocs reports an unresolvable relative
+# link, an anchor to a heading that no longer exists, or a page listed in `nav`
+# that was renamed — all as warnings that a non-strict build prints and then
+# ships. `scripts/check-docs.sh` covers the other direction (a page on disk that
+# never reached `nav`), which MkDocs only logs at INFO.
+strict: true
+
+# Promote unresolved anchors from INFO to WARNING, so `strict` covers them too.
+# MkDocs already knows every heading id it generated; leaving this at its default
+# is how six links came to point at headings that had been reworded, on pages
+# that still rendered. Cost of the check: nothing. Cost of its absence: a reader
+# lands at the top of a long page and has to search for the paragraph the link
+# promised.
+validation:
+  links:
+    anchors: warn
+
+theme:
+  name: mkdocs
+  locale: en
+
+# MkDocs' defaults (meta, toc, tables, fenced_code) cover everything `docs/` uses
+# today. Page titles come from the front matter, so the navigation labels are the
+# titles the authors already wrote.
+markdown_extensions:
+  - toc:
+      permalink: true
+  - tables
+  - fenced_code
+
+# Two adjustments that keep the site faithful to `docs/` as GitHub renders it:
+# GitHub's heading ids (so the ~200 cross-page anchors mean the same thing in both
+# places), and links that leave `docs/` redirected to the GitHub blob rather than
+# 404ing. Why both live in a hook rather than in this file is explained there.
+hooks:
+  - scripts/mkdocs_hooks.py
+
+nav:
+  - index.md
+  - Start here:
+      - install.md
+      - onboarding.md
+  - Concepts:
+      - architecture.md
+      - leases.md
+      - messaging.md
+      - watch.md
+      - plan.md
+      - fleet-patterns.md
+  - Reference:
+      - cli.md
+      - mcp.md
+      - tui.md
+      - audit.md
+      - telemetry.md
+      - performance.md
+  - Contributing:
+      - development.md
+      - testing.md
+      - harness-detection.md
+  - Studies:
+      - studies/field-runs.md
+      - studies/dogfooding.md
+      - studies/experiments.md
+      - studies/system-one-triage.md
+      - studies/worktrunk.md
+      - studies/worktrunk-baseline-verdict.md
+      - studies/gitoxide-native-engine.md
+      - studies/collaborative-messaging-doltlite.md
+      - Adaptive agent fleet engineering:
+          - studies/adaptive-agent-fleet-engineering.md
+          - studies/adaptive-agent-fleet-engineering/architecture-decisions.md
+          - studies/adaptive-agent-fleet-engineering/event-model.md
+          - studies/adaptive-agent-fleet-engineering/metrics-catalog.md
+          - studies/adaptive-agent-fleet-engineering/phase-0-implementation-spec.md
+          - studies/adaptive-agent-fleet-engineering/implementation-roadmap.md
+          - studies/adaptive-agent-fleet-engineering/research-review.md
+          - studies/adaptive-agent-fleet-engineering/experiment-a.md
+          - studies/adaptive-agent-fleet-engineering/experiment-b.md
+          - studies/adaptive-agent-fleet-engineering/experiment-b-pilot.md
+          - studies/adaptive-agent-fleet-engineering/experiment-d.md
+          - studies/adaptive-agent-fleet-engineering/policy-chain-first-dispatch.md

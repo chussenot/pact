@@ -21,7 +21,9 @@ mise run fmt        # cargo fmt
 mise run lint       # clippy -D warnings, every feature and then none
 mise run check-docs # scripts/check-docs.sh — README/docs vs the real CLI
 mise run otel       # clippy + test the opt-in features in pairs, and prove they add no dependency
-mise run check      # fmt-check + lint + test + otel + check-docs, same gates as CI
+mise run check      # fmt-check + lint + test + otel + check-docs + the docs site, same gates as CI
+mise run docs-build # build the documentation site, strict, exactly as CI does
+mise run docs-serve # serve it at http://127.0.0.1:8000/pact/ with live reload
 mise run install    # cargo install with every feature (the binary that ends up on PATH)
 ```
 
@@ -29,9 +31,12 @@ mise run install    # cargo install with every feature (the binary that ends up 
 list, and fails if [cli.md](cli.md)'s `Commands` block is missing a subcommand or a
 long flag *or* documents one the CLI no longer has, if a flag taking an enum has a
 different set of values there than clap accepts, if any relative link in
-`README.md` or `docs/` doesn't resolve, or if a `pact doctor` check isn't named
-in [docs/tui.md](tui.md)'s Doctor section. It exists because a README link pointed at a doc that had been deleted, and
-nothing noticed.
+`README.md` or `docs/` doesn't resolve — including its `#anchor`, which is checked
+against the heading it names — if a `pact doctor` check isn't named in
+[docs/tui.md](tui.md)'s Doctor section, or if a page in `docs/` is missing from
+`mkdocs.yml`'s `nav` (and so from the published site; see [the documentation
+site](#the-documentation-site)). It exists because a README link pointed at a doc
+that had been deleted, and nothing noticed.
 
 The enum-value check reads **both** of clap's layouts — the compact
 `[possible values: a, b, c]` and the expanded `Possible values:` list it switches
@@ -110,6 +115,51 @@ State lives under `.pact/` at the repo root (found by walking up to `.git`):
 writes `.pact/*` plus `!.pact/events.jsonl` and `!.pact/messages.jsonl`, so
 everything under there is ignored except the two files that are history — and
 anything else an agent invents is covered without a new rule.
+
+## The documentation site
+
+`docs/` is published at **https://chussenot.github.io/pact/** by
+[`docs.yml`](../.github/workflows/docs.yml), built with MkDocs from
+[`mkdocs.yml`](../mkdocs.yml). The markdown is the source and stays exactly what
+github.com renders — the site is a second view of it, never a second version.
+
+- **Deployed from the default branch only**, on every push. A pull request runs
+  the same `mkdocs build` and deploys nothing, so a page that cannot build fails
+  the PR instead of the release.
+- **`strict: true` in `mkdocs.yml`**, not in the workflow: a relative link that
+  does not resolve, an `#anchor` to a heading that has since been reworded, or a
+  `nav` entry naming a renamed page is a build failure, locally and in CI. The
+  anchors are GitHub's own, so a link means the same thing in both renderers —
+  `## Run 4 — crucible` is `#run-4--crucible-built-to-hurt`, two hyphens, because
+  GitHub maps each space around the dropped dash to its own hyphen.
+  `scripts/check-docs.sh` recomputes the same ids in shell; the two algorithms are
+  spelled out in both places on purpose, because when they disagreed, thirteen
+  links to `--flag` headings passed the check for months while landing on the
+  right page and scrolling to nothing.
+- **`nav` is the reading order**, so it is a hand-written list in `mkdocs.yml`
+  and a new page has to be added to it. MkDocs only reports an unlisted page at
+  INFO, builds without it, and nothing else would notice: that is check 4 in
+  `scripts/check-docs.sh`, which fails in both directions.
+- **`mise run check` builds the site**, so the gate that exists locally is the
+  gate CI runs. `mise run docs-serve` previews it at
+  `http://127.0.0.1:8000/pact/` — a path, not the root, because Project Pages
+  serve from one and `site_url` is what tells MkDocs so.
+
+Two things about the published pages are decided in
+[`scripts/mkdocs_hooks.py`](../scripts/mkdocs_hooks.py) rather than in the markdown,
+because they are the only two places the renderers disagree: heading ids, and
+links that leave `docs/` (`../src/events.rs`, `../scripts/pw`) — those are rewritten
+to the GitHub blob they point at, so a reference to the source stays a reference.
+
+Diagrams are the exception: `docs/` carries a couple of dozen ```` ```mermaid ````
+blocks, which github.com renders and MkDocs does not. They arrive as code blocks
+until a mermaid script is added to `extra_javascript` — deliberately not done yet,
+because it is a client-side CDN dependency on a site that otherwise fetches nothing,
+and that is a decision worth making on its own.
+
+Publishing needs a one-time repository setting as well as the workflow: **Settings
+→ Pages → Build and deployment → Source: GitHub Actions**. With the source left on
+"Deploy from a branch", a green Docs run deploys nothing and says so.
 
 ## Cloud sessions
 
@@ -284,7 +334,7 @@ working in. Measured, `bd` neither commits nor touches the index there, so pact
 ships no mitigation — and the canary stages decoy work, sends a message from a
 real linked worktree, and fails if `HEAD` moved, if staging changed, or if an
 index lock was left behind. See
-[architecture.md](architecture.md#what-that-routing-does-not-do-and-why-it-is-checked-weekly). It is **not** in `ci.yml`
+[architecture.md](architecture.md#what-that-routing-does-not-do--and-why-it-is-checked-weekly). It is **not** in `ci.yml`
 and **not** a required check — it depends on a third party's release process and
 the network, and a canary that can block a merge gets disabled the first time
 upstream has a bad day.

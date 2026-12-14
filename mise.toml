@@ -22,6 +22,12 @@ rust = "latest"
 "cargo:cocogitto" = "7.0.0"
 # shellcheck, for `mise run lint-scripts`, which `mise run check` and CI both run.
 shellcheck = "0.11.0"
+# mkdocs builds the published documentation site (mkdocs.yml), at exactly the
+# version `.github/workflows/docs.yml` installs: the site is built in two places,
+# and a skew between them shows up as a page that renders differently on the site
+# than on the machine that wrote it. The pipx backend is how mise installs a
+# Python CLI without a project venv — nothing else here wants Python.
+"pipx:mkdocs" = "1.6.1"
 # mbx, the cargo wrapper above. Pinned like the rest: a cache that changes its
 # key scheme under `latest` silently turns every build cold.
 mr-boxington = "1.22.0"
@@ -123,6 +129,21 @@ description = "Fail if README/docs drift from the real CLI: missing commands or 
 env = { OTEL_SDK_DISABLED = "true" }  # a test run is not telemetry; the otel tests set their own
 run = "./scripts/check-docs.sh"
 
+[tasks."docs-build"]
+description = "Build the documentation site exactly as CI does: strict, so a dead link or a stale anchor fails"
+# `--strict` lives in mkdocs.yml rather than in this command, so CI and a local
+# build are the same gate and neither can drift from the other. It covers
+# unresolvable relative links, anchors to headings that have been reworded, and a
+# `nav` entry naming a page that was renamed. `scripts/check-docs.sh` covers the
+# direction MkDocs only logs at INFO: a page on disk that never reached `nav`.
+run = "mkdocs build"
+
+[tasks."docs-serve"]
+description = "Serve the documentation site locally with live reload"
+# Project Pages serve from a path, so this is at /pact/ and not at the root;
+# `site_url` in mkdocs.yml is what tells MkDocs that.
+run = "mkdocs serve"
+
 [tasks.otel]
 description = "Clippy + test the opt-in `otel` feature, and prove it still costs zero dependencies (pact-aw7)"
 # The `ui` feature rotted unbuilt until CI grew a job for it; `otel` is off by
@@ -213,6 +234,7 @@ run = [
   "mise run test",
   "mise run otel",
   "mise run check-docs",
+  "mise run docs-build",
 ]
 
 [tasks.install]

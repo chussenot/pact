@@ -40,3 +40,8 @@ antithesis
 
 # Machine-local environment, loaded by mise; .env.example is the template.
 .env
+
+# Python bytecode. `mkdocs build` imports scripts/mkdocs_hooks.py as a module, so
+# building the documentation site leaves one of these beside the source. The
+# repository has no other Python, and the hook is the only reason it has any.
+__pycache__/

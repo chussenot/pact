@@ -519,7 +519,7 @@ This is not a preference about tidiness. In one run a single release of the busi
 file emitted **nine messages in nine seconds**, one per watcher, and `lease acquire`
 reported `32 unread message(s)` on that one path. Sampled across the window: 11
 automatic notices to **one** authored message — and the authored one was a warning a
-peer needed to read ([evidence](studies/field-runs.md#run-4-crucible-built-to-hurt)).
+peer needed to read ([evidence](studies/field-runs.md#run-4--crucible-built-to-hurt)).
 
 The fleet was not undisciplined. It was *compliant*: [watch.md](watch.md) tells
 agents to subscribe to interfaces they depend on but do not own, and the cost of
@@ -541,7 +541,7 @@ Three properties make the split safe to rely on:
   forward-only — measured across nine agents' inboxes in an existing store,
   `inbox` and `inbox --include-watch` returned identical counts for every one of
   them and `--watch-only` said "no watch notices" for inboxes that were mostly
-  notices ([evidence](studies/field-runs.md#run-4-crucible-built-to-hurt)). A
+  notices ([evidence](studies/field-runs.md#run-4--crucible-built-to-hurt)). A
   heuristic existed to rescue the untagged ones by pattern-matching English in
   the subject and body. A field that every row carries needs no such rescue, and
   that heuristic is gone.

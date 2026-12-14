@@ -1,0 +1,70 @@
+name: Docs
+
+# `docs/` is published to GitHub Pages — https://chussenot.github.io/pact/ — from
+# the default branch and only from there. A pull request builds the site with the
+# same command and the same strictness, so a broken link or a page that no longer
+# builds fails the PR; it deploys nothing.
+#
+# Deployed on push alone rather than on a tag: the docs describe the CLI that is
+# on the branch, and a release's notes are on the release, not here.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+# One deploy at a time, and never cancel one that is running: a cancelled deploy
+# leaves Pages serving whatever it served last while the run reports red, and the
+# next push then has to be trusted to fix a state nobody described.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # The pin is here and in mise.toml, which is what `mise run docs-build` uses. Two
+      # places on purpose: CI must not install a different MkDocs from the one the
+      # site was developed against, and mise must not depend on a Python toolchain
+      # the repository does not otherwise need. A bump is both, in one commit.
+      - name: Install MkDocs
+        run: pip install "mkdocs==1.6.1"
+      # `strict: true` lives in mkdocs.yml, so this is the same gate locally and
+      # here: an unresolvable link, an anchor to a heading that has been reworded,
+      # or a page in `nav` that was renamed fails the build instead of shipping.
+      - name: Build the site
+        run: mkdocs build
+      # Uploaded inside the push-only condition rather than as an empty step: an
+      # artifact uploaded on a PR is a file nobody can deploy, and the deploy job's
+      # `needs` is then the only thing standing between a fork's PR and the site.
+      - name: Upload the site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: target/docs
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # `id-token: write` is not optional: deploy-pages authenticates to Pages with
+    # an OIDC token minted per run, and there is no secret to fall back on.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

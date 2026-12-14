@@ -351,7 +351,7 @@ worst commit touched five files in one unleased shot and **passed clean**, becau
 at that instant every one of those five paths was under an active lease held by a
 compliant peer. **The better the rest of the fleet behaves, the better a rogue
 hides**, and the miss cost a hand three-way merge reconciliation
-([evidence](studies/field-runs.md#run-4-crucible-built-to-hurt)).
+([evidence](studies/field-runs.md#run-4--crucible-built-to-hurt)).
 
 So a commit can say which agent made it, with a trailer:
 
@@ -441,7 +441,7 @@ One run produced three instances — duplicate match arms, six duplicate test
 functions, and a near-miss that would have silently reverted a peer's change — and
 **no conflict marker in any of them**, because git merges textually non-adjacent
 insertions cleanly. Two were caught by a diff review and a compile failure; none by
-pact ([evidence](studies/field-runs.md#run-4-crucible-built-to-hurt)).
+pact ([evidence](studies/field-runs.md#run-4--crucible-built-to-hurt)).
 
 pact cannot fix git. What it can do is compare the content hash a releasing agent
 left against the hash the next acquirer's own copy has, which is a fact both
@@ -483,7 +483,7 @@ halves of one question**:
 Neither consulted the other. Nothing prevented agent A holding the bead while
 agent B held every file that bead names — and it happened three times in one run,
 self-correcting only because an agent noticed and volunteered a release
-([evidence](studies/field-runs.md#run-4-crucible-built-to-hurt)).
+([evidence](studies/field-runs.md#run-4--crucible-built-to-hurt)).
 
 The protocol tells agents to claim first and lease second, which makes the bead
 claim *look* like the serialization point. It is not: the lease is what actually
@@ -649,7 +649,7 @@ twenty-seven of its thirty-two gaps were *exactly 15 seconds*, a hardcoded poll
 loop rather than adaptive retry, while the refusal in front of it said the holder
 had a median 355 seconds left and the holder's own note said it would renew. It
 retried roughly 24x more often than its own screen told it to
-([evidence](studies/field-runs.md#run-4-crucible-built-to-hurt)).
+([evidence](studies/field-runs.md#run-4--crucible-built-to-hurt)).
 
 Two independent shapes flag, and either is enough:
 

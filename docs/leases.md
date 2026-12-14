@@ -485,7 +485,7 @@ every lease that bead names.
 
 It has happened in a real run, three times, and self-corrected only because an
 agent noticed and volunteered a release
-([evidence](studies/field-runs.md#run-4-crucible-built-to-hurt)).
+([evidence](studies/field-runs.md#run-4--crucible-built-to-hurt)).
 
 The protocol says claim first, lease second, which makes the claim look like the
 serialization point. **It is not** — the lease is what protects the file.
@@ -537,7 +537,7 @@ change to a shared `enum` or `match` is textually non-adjacent — which is exac
 the shape this topology encourages and a designed hot file attracts. One run
 produced three instances that way, including duplicate match arms and six
 duplicate test functions, none of them conflicting
-([evidence](studies/field-runs.md#run-4-crucible-built-to-hurt)).
+([evidence](studies/field-runs.md#run-4--crucible-built-to-hurt)).
 
 So `lease acquire` compares the path's content hash in *your* worktree against the
 hash the last agent left when they released it, and says so when they differ:
@@ -708,7 +708,7 @@ not: the path was free for that whole window, and any peer could have taken it a
 edited from a different worktree — the
 [divergence hazard](#a-lease-is-exclusive-in-time-not-across-worktrees) above. It
 happened in a real run for ninety seconds
-([evidence](studies/field-runs.md#run-4-crucible-built-to-hurt)), nobody took it,
+([evidence](studies/field-runs.md#run-4--crucible-built-to-hurt)), nobody took it,
 and that was luck rather than coordination.
 
 So the four outcomes now read differently, and all of them still **exit 0** —
@@ -765,7 +765,7 @@ holder is worse**: it renews nothing, releases nothing, and blocks peers who are
 correctly declining to steal a lease that still reads as live. In one run seven of
 ten agents stalled, one of them holding a file that `lease ls` reported as `active`
 with a live holder — and it cost more fleet time than every injected fault combined
-([evidence](studies/field-runs.md#run-4-crucible-built-to-hurt)).
+([evidence](studies/field-runs.md#run-4--crucible-built-to-hurt)).
 
 The TTL is the slowest possible detector — it says
 nothing until the whole lease is over. So `lease ls` now derives a second signal
@@ -999,7 +999,7 @@ it, so here is the procedure, in the order that costs you least if you are wrong
 Exercised against three SIGKILLed holders in one run, where **the lease half
 worked every time**. It is written down because each successor had to reconstruct
 the sequence, and one of them nearly reverted a peer's work doing so
-([evidence](studies/field-runs.md#run-4-crucible-built-to-hurt)).
+([evidence](studies/field-runs.md#run-4--crucible-built-to-hurt)).
 
 **1. Look in the dead agent's worktree before you touch a lease.** Its uncommitted
 work is the only thing here that is not recoverable from a log. A SIGKILL leaves

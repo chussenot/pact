@@ -220,6 +220,9 @@ The full evidence, and the design decisions each run forced, is in the studies:
 
 ## Documentation
 
+These pages are also published as a site, with search and the reading order the
+table cannot express: **https://chussenot.github.io/pact/**.
+
 | | |
 |---|---|
 | [install.md](docs/install.md) | `mise use -g github:chussenot/pact@latest`, downloading a release or building from source, and what pact does and does not need installed |
