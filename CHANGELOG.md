@@ -10,6 +10,32 @@ reasoning a commit subject cannot.
 [conventional commits]: https://www.conventionalcommits.org/
 
 - - -
+## 0.25.0 - 2026-12-15
+#### Features
+- (**lease**) the stale-copy warning names the branch the last holder released on - (93fcc36) - Clement Hussenot
+- (**protocol**) in a worktree, merge the shared branch before the final commit if it moved - (9ab2de7) - Clement Hussenot
+#### Revert
+- (**lease**) the stale-copy warning goes back to its general advice - (049830d) - Clement Hussenot
+#### Documentation
+- (**study**) the persistence check for chain-first dispatch has no fleet to run on yet - (345fa9f) - Clement Hussenot
+- (**study**) Experiment F results, naming the branch in the warning did not help - (5682c14) - Clement Hussenot
+- (**study**) Experiment F protocol, fixed before the first run - (c26af86) - Clement Hussenot
+- (**study**) Experiment E results, syncing before commit shortens a run with conflicts - (13b987c) - Clement Hussenot
+- (**study**) Experiment E protocol, fixed before the first run - (35e5999) - Clement Hussenot
+- reorganize on Diátaxis axes, publish with Material - (506e918) - Clement Hussenot, *Mistral Vibe*
+- Add github pages - (5c2366a) - Clement Hussenot
+#### Tests
+- (**tui**) keep the no-PACT_AGENT test inside the Path column - (8abc513) - Clement Hussenot, *Mistral Vibe*
+#### Miscellaneous Chores
+- (**pact**) coordination log and tracker export - (76c114f) - Clement Hussenot
+- (**pact**) coordination log and tracker export - (b2744ae) - Clement Hussenot
+- (**pact**) coordination log - (83c949a) - Clement Hussenot
+- (**pact**) sync the coordination protocol block - (1020b1c) - Clement Hussenot
+- (**pact**) coordination log and tracker export - (dce3fe1) - Clement Hussenot
+- Update beads to 1.4.0 - (12c0dfa) - Clement Hussenot
+
+- - -
+
 ## 0.24.0 - 2026-12-11
 #### Features
 - (**protocol**) orchestrators start the first candidate of pact plan next - (107b5c0) - Clement Hussenot
