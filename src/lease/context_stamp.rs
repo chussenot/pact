@@ -124,6 +124,7 @@ pub(super) fn holder_location(lease: &LeaseInfo) -> String {
 pub(super) fn warn_if_copy_diverged(
     relative: &str,
     mine: Option<&str>,
+    my_branch: Option<&str>,
     left: Option<&events::ReleasedContent>,
 ) {
     let Some(mine) = mine else { return };
@@ -131,12 +132,25 @@ pub(super) fn warn_if_copy_diverged(
     if left.hash == mine {
         return;
     }
+    // Name what to merge (pact-her). The advice used to stop at "reconcile":
+    // measured on ten runs, 29 workers were warned and none merged a peer's
+    // branch, because nothing said which one. Only when it is another branch
+    // than the reader's own; in one checkout there is nothing to merge.
+    let reconcile = match left.branch.as_deref().filter(|b| Some(*b) != my_branch) {
+        Some(b) => format!(
+            "Their change is on branch `{b}`, which may not have landed yet: run `git merge {b}` \
+             now, before you edit (or `pact msg send --to-owner-of {relative}`)"
+        ),
+        None => format!(
+            "Reconcile first (`git merge`/`git rebase`, or `pact msg send --to-owner-of \
+             {relative}`)"
+        ),
+    };
     crate::output::warn(&format!(
         "warning: your copy of {relative} is NOT the copy {} left when they released it at {} \
          — a lease is exclusive in time, not across worktrees, so you may be about to edit a \
          branch that never contained their change. git will often merge both edits with no \
-         conflict marker. Reconcile first (`git merge`/`git rebase`, or `pact msg send \
-         --to-owner-of {relative}`) rather than at merge time, when both plans are sunk cost",
+         conflict marker. {reconcile} rather than at merge time, when both plans are sunk cost",
         left.agent, left.at
     ));
 }

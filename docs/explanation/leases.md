@@ -551,6 +551,13 @@ change. git will often merge both edits with no conflict marker. Reconcile first
 rather than at merge time, when both plans are sunk cost.
 ```
 
+When the last holder released on another branch than yours, the warning names
+it in place of the general advice: "Their change is on branch `work-a`, which
+may not have landed yet: run `git merge work-a` now, before you edit". The
+branch comes from the `released` row. It is the one thing you cannot see from
+your own tree: until that branch lands, the shared branch does not have the
+change either, so merging the shared branch would not bring it.
+
 Advisory, exit 0, and **silent whenever it cannot tell** — no prior release on
 record, a file that does not exist yet, a release logged before pact stamped
 content hashes. A false alarm on every first acquire would train agents to ignore
