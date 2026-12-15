@@ -1508,8 +1508,6 @@ pub struct ReleasedContent {
     pub at: String,
     /// The path's git blob id as the releasing agent left it.
     pub hash: String,
-    /// The branch they released it on, when the row recorded one.
-    pub branch: Option<String>,
 }
 
 /// Both facts `lease acquire` wants about a path, from ONE parse of the log
@@ -1553,7 +1551,6 @@ pub fn acquire_facts(repo_root: &Path, path: &str) -> Result<AcquireFacts> {
                 agent: e.agent.clone(),
                 at: e.at.clone(),
                 hash: e.content_hash.clone().unwrap_or_default(),
-                branch: e.branch.clone(),
             });
         }
         if facts.owner.is_none() && is_custody(&e.kind) {

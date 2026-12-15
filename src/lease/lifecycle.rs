@@ -468,7 +468,6 @@ pub(super) fn acquire_inner(
             warn_if_copy_diverged(
                 &relative,
                 new_lease.content_hash.as_deref(),
-                new_lease.branch.as_deref(),
                 facts.left_behind.as_ref(),
             );
             let event = log_event(

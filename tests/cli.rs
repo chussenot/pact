@@ -3552,55 +3552,6 @@ fn acquiring_a_copy_the_last_holder_never_left_warns_and_still_succeeds() {
 /// holder's remaining time. In the crucible log it read 600 on all 33 of agent-02's
 /// refusals of src/eval.rs while the holder's advertised remaining ranged 96–597s
 /// (median 355). agent-02 retried every 15 seconds, 33 times.
-/// pact-her: the warning used to stop at "reconcile first". Across worktrees it
-/// now names the branch the last holder released on, because that is the one
-/// thing the reader cannot see from its own tree.
-#[test]
-fn the_stale_copy_warning_names_the_branch_the_last_holder_released_on() {
-    let Some(tmp) = git_repo("the_stale_copy_warning_names_the_branch") else {
-        return;
-    };
-    let repo = tmp.path();
-    let git = |dir: &Path, args: &[&str]| {
-        let out = std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", stderr_of(&out));
-    };
-    std::fs::write(repo.join("list.rs"), "a\n").unwrap();
-    git(repo, &["add", "list.rs"]);
-    git(repo, &["commit", "-q", "-m", "base"]);
-    let wt = repo.join("wt-a");
-    git(
-        repo,
-        &[
-            "worktree",
-            "add",
-            "-q",
-            "-b",
-            "work-a",
-            wt.to_str().unwrap(),
-        ],
-    );
-
-    // agent-a edits its worktree's copy and releases: the row records `work-a`.
-    assert_ok(&pact(&wt, "agent-a", &["lease", "acquire", "list.rs"]));
-    std::fs::write(wt.join("list.rs"), "a\nfrom-a\n").unwrap();
-    assert_ok(&pact(&wt, "agent-a", &["lease", "release", "list.rs"]));
-
-    // agent-b, in the main checkout, holds the copy agent-a never touched.
-    let stale = pact(repo, "agent-b", &["lease", "acquire", "list.rs"]);
-    assert_ok(&stale);
-    let err = stderr_of(&stale);
-    assert!(
-        err.contains("NOT the copy") && err.contains("git merge work-a"),
-        "must name the branch to merge: {err}"
-    );
-}
-
 #[test]
 fn a_refusal_records_the_holders_facts_structurally_and_says_what_to_do_next() {
     let tmp = init_repo();
