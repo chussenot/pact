@@ -185,10 +185,15 @@ treatment. The extra merge and verify were offset by fewer reworks.
 - **Gate B3 of the gitoxide study passes for this practice**, not for the
   merge-order recommendation it was written for. Gate B4 (a recommendation in
   `pact plan ready`) stays closed: nothing here tests it.
-- **A candidate for the protocol block**: "in a worktree fleet, merge the
-  mainline into your branch before your final commit if it moved". It is one
-  sentence of guidance to agents, L4 on one workload built to contain the
-  problem. Promotion is the maintainer's decision and is not made here.
+- **Promoted to the protocol block, 2026-12-15, by the maintainer.** Asked
+  whether to promote it, keep it as guidance or leave it, he chose promotion.
+  The paragraph on reading the inbox before the final commit now also tells an
+  agent in a worktree to merge the shared branch into its own if it moved, and
+  to run its checks again, with the measured effect in one sentence. It reaches
+  a repository's `AGENTS.md` at its next `pact init`, from the first pact
+  release after 0.24.0. The evidence is L4 on one workload built to contain the
+  problem; if a fleet shows the step costing time where nothing conflicts, the
+  sentence is reopened.
 - **The remaining window points at pact, not at agents.** A lease released at
   commit hands the file to the next agent before the change has landed. Two
   possible answers, neither tested: the next holder is told the last holder's

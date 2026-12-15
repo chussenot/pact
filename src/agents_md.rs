@@ -225,6 +225,12 @@ this protocol whenever you touch shared files or hand off work to others.
   tells you what changed under you before you plan; the second catches the
   interface change that landed while you were working, which is exactly when it
   is cheapest to absorb and most expensive to miss.
+  **In a worktree, also merge the shared branch into yours before that commit, if
+  it moved** (`git log HEAD..<shared branch>` lists what landed), then run your
+  checks again. A lease orders the edits in time; it does not bring a peer's
+  change into your tree. Measured over five runs per arm on work built to
+  conflict: first-try landings went from 5 of 20 to 12 of 20, and the run was 10%
+  shorter.
 - **If you act on a message, mark it read.** `pact msg read <id>` is the only
   thing that tells the sender their warning landed; act on one without it and
   their `pact msg sent` says "undelivered" forever, which is indistinguishable
