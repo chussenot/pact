@@ -90,8 +90,10 @@ Invariants worth knowing, because each was broken at least once:
 
 ## Documentation
 
-`README.md` carries only *why* — the problem, why each primitive is shaped as it
-is, the non-goals, provenance. It holds no exit-code table; that contract lives in
+`README.md` carries only *why*, in short form: the problem, why each primitive
+is shaped as it is, the non-goals, provenance. Detail sits in `<details>`
+accordions, and the full argument is `docs/explanation/why-pact.md`, which is
+also the page the published site shows. It holds no exit-code table; that contract lives in
 `docs/reference/cli.md`. Every *how* lives in `docs/`: `install.md`,
 `cli.md` (the command/exit-code contract), `onboarding.md`, `leases.md`,
 `messaging.md`, `watch.md`, `architecture.md`, `mcp.md`, `tui.md`,

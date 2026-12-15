@@ -771,7 +771,8 @@ tidy-up that mistakes it for the export.
   thing it reads is the committed `.beads/interactions.jsonl`, read-only and
   best-effort. Every pact command works with no `bd` installed at all.
 - **No mandatory locking.** Leases are advisory — see
-  [docs/explanation/leases.md](leases.md) for why that's a feature, not a gap.
+  [Why advisory, not mandatory](leases.md#why-advisory-not-mandatory) for why
+  that's a feature, not a gap.
 - **No config file.** Everything is either a CLI flag, an environment variable
   (`PACT_AGENT`), or a file under `.pact/`.
 - **No network I/O in the build everyone ships.** The one exception is opt-in
@@ -780,10 +781,10 @@ tidy-up that mistakes it for the export.
   plain `cargo build`, it adds no dependency, and it can never change an exit
   code or write to stdout. [docs/reference/telemetry.md](../reference/telemetry.md) states exactly what
   is and is not sent.
-- **No stored state that could be derived.** Exactly one thing is stored that
-  can't be, and is therefore committed: the lease event log, for the reason given
-  above. Messages and read cursors are stored too but deliberately **not**
-  committed — a message is ephemeral and a read position is per-machine.
+- **No stored state that could be derived.** Two things are stored that can't
+  be, and are therefore committed: the event log and the message store. Read
+  cursors are stored too but deliberately **not** committed — a read position is
+  per-machine.
 
 ## Exit codes are part of the contract
 

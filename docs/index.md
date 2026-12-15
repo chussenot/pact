@@ -46,5 +46,5 @@ reviewable afterwards rather than reconstructed from transcripts.
 [Architecture](explanation/architecture.md) has the full map of what is stored
 where and what is deliberately not stored at all.
 
-The repository [README](https://github.com/chussenot/pact#readme) makes the
-argument for the design; these pages are the reference and the evidence.
+**[Why pact](explanation/why-pact.md)** makes the argument for the design: the
+problem, why each primitive is shaped as it is, and what pact refuses to be.

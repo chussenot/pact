@@ -1454,6 +1454,6 @@ against its own recorded TTL.
   into that workflow yet. Said plainly rather than left to be assumed: a
   reader who sees a green weekly audit should know exactly which questions it
   asked.
-- **MCP**: `pact_audit_summary` exposes the summary as a sixth read-only tool
+- **MCP**: `pact_audit_summary` exposes the summary as one of the read-only tool
   ([mcp.md](mcp.md)). The named checks stay CLI-only, because their contract is an
   exit code and a tool result cannot express one.

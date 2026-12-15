@@ -140,6 +140,7 @@ nav:
       - reference/telemetry.md
   - Explanation:
       - explanation/index.md
+      - explanation/why-pact.md
       - explanation/architecture.md
       - explanation/leases.md
       - explanation/messaging.md
@@ -147,6 +148,7 @@ nav:
       - explanation/harness-detection.md
       - explanation/performance.md
       - Studies:
+          - explanation/studies/index.md
           - explanation/studies/field-runs.md
           - explanation/studies/dogfooding.md
           - explanation/studies/experiments.md

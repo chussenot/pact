@@ -6,6 +6,11 @@ audience: contributors
 
 # Experiment B on pact-bench
 
+**Result (2026-12-11, 5 runs per arm):** starting the first candidate of
+`pact plan next` finished 18% sooner than oldest-ready-first, with ranges apart.
+Promoted to the protocol block; see the
+[policy record](policy-chain-first-dispatch.md).
+
 Bead `pact-2bn.4`. The [pilot](experiment-b-pilot.md) on NicoloBros found arm B
 about 20 s slower, but traced the whole difference to the t = 0 tie-break by bead
 id. The choice the experiment is about, which bead to start when a chain bead

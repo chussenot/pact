@@ -189,24 +189,8 @@ way.
 Untracked-but-committable is fine and says nothing at all — that's every repo
 between `pact init` and its first commit.
 
-The protocol itself is short:
-
-- **Identity** comes from `PACT_AGENT` (or `--agent <name>`) — pact never
-  guesses one for you. `pact whoami` shows what it resolved.
-- **Announce intent before you research, not just before you write**:
-  `pact msg inbox`, then a message saying what you're about to work on, then
-  `pact lease acquire <path> --note "<what>"` — before you open the first
-  file. A peer planning against the same file can renegotiate now instead of
-  at the end, when both plans are sunk cost.
-- **Lease before you edit** a file another agent might touch, and
-  `pact lease renew <path>` if the task outlasts the TTL. Several paths in one
-  `acquire` are taken all-or-nothing.
-- **Release when done**: `pact lease release <path>`, or
-  `pact lease release --all` so nothing gets half-forgotten.
-- **Announce interface changes**: `pact msg send --to <agent> "..."`, after
-  checking the recipient exists with `pact agents`. Repeat `--to` to tell
-  several agents in one thread.
-- **Everything is scriptable**: every command supports `--json`.
+To read the protocol your agents are given, run `pact init --print`. It is not
+summarised here: a second copy would drift from the one `pact init` writes.
 
 `pact init --print` writes the block to stdout instead of `AGENTS.md`, which
 is the honest way to see what your agents are actually being told. It prints the

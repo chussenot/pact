@@ -6,6 +6,14 @@ audience: contributors
 
 # Experiment F: a stale-copy warning that names the branch
 
+**Result (2026-12-15, 5 runs per arm):** naming the last holder's branch in the
+warning did not help and was reverted. The protocol block's own sync sentence
+does as well as Experiment E's explicit prompt on first-try landings. Nothing in
+pact changes.
+
+This is not the main study's "Experiment F" (failure attribution); the letter
+continues the run series.
+
 Beads `pact-her` and `pact-560`. Follows
 [Experiment E](experiment-e.md). Written before the first run with a model.
 

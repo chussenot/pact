@@ -12,6 +12,9 @@ a lease that expires rather than a lock that blocks, a message addressed to a fi
 rather than to an agent. Where a claim could be argued either way, the page links
 to the study that measured it.
 
+- **[Why pact](why-pact.md)** — start here: the problem several agents in one
+  repository create, why each primitive is shaped as it is, the non-goals, and
+  where the design came from.
 - **[Architecture](architecture.md)** — what is stored where, what is committed,
   one coordination space per repository rather than per checkout, and the
   non-goals in full.
@@ -29,9 +32,9 @@ to the study that measured it.
 
 The **studies** are the evidence underneath all of it: the four repositories built
 on pact, the soak and fault-injection runs, the experiments on scheduling and
-handoffs, and two proposals that were not adopted. Start with
-[Field runs](studies/field-runs.md), or open the Studies section in the navigation
-for the full list.
+handoffs, and two proposals that were not adopted. The
+[studies index](studies/index.md) lists every one with its question and its
+verdict.
 
 If you want the procedure rather than the reasoning, that is
 [How-to guides](../how-to/index.md); if you want the facts rather than the

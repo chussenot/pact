@@ -251,7 +251,7 @@ figure and, at least as importantly, what it cannot see.
 You ran the protocol rather than read about it:
 
 - a claim on a path, with a note saying why
-- a peer refused it, with a live-holeness signal and an exit code to branch on
+- a peer refused it, with a liveness signal and an exit code to branch on
 - a message addressed to the file, delivered, and marked read
 - a release, and a record of all of it that `pact audit` can read back
 

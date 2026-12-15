@@ -35,6 +35,11 @@ So the central question (can pact come to understand what happens in the
 repository, and use it?) gets a qualified yes, and gitoxide is not what unlocks
 it. Section 13 gives the decision gates.
 
+**Status, 2026-12-15.** No migration to `gix`. On repository signals, gates B1
+to B3 were worked through with the `git` CLI, B3 in a redesigned form
+([Experiment E](adaptive-agent-fleet-engineering/experiment-e.md)); B4 stays
+closed because the merge-order recommendation it depends on was never tested.
+
 Every conclusion below carries one of five labels: **Verified** (read in the
 code or upstream source), **Measured** (timed or counted here), **Inferred**
 (reasoned from measured parts), **Proposed** (a design, not built), **Unknown**.

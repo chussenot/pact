@@ -6,7 +6,7 @@ audience: contributors
 
 # Testing pact
 
-Four layers, each answering a question the one below it cannot.
+Five layers, each answering a question the one below it cannot.
 
 | Layer | Where | Answers |
 |---|---|---|

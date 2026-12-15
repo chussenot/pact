@@ -6,6 +6,13 @@ audience: contributors
 
 # Experiment E: sync with the mainline before commit
 
+**Result (2026-12-15, 5 runs per arm):** workers that merged the mainline before
+committing finished in 108.1 s against 120.2 s, ranges apart, on a workload
+built to conflict. Promoted to the protocol block the same day.
+
+This is not the main study's "Experiment E" (communication effectiveness). The
+letter continues the run series; the question comes from the gitoxide study.
+
 Bead `pact-efb`. Gates B2 and B3 of the
 [gitoxide study](../gitoxide-native-engine.md#13-recommendations-and-decision-gates).
 This page was written before the first run with a model; the results section is
@@ -198,7 +205,9 @@ treatment. The extra merge and verify were offset by fewer reworks.
   commit hands the file to the next agent before the change has landed. Two
   possible answers, neither tested: the next holder is told the last holder's
   branch is unlanded (pact knows the branch from the `released` row), or the
-  sync step merges that branch and not only the mainline.
+  sync step merges that branch and not only the mainline. *Later:*
+  [Experiment F](experiment-f.md) tested the first and did not support it; the
+  change was reverted.
 - **recount's branch figures read the resolved state.** On these runs
   `branches` reports the four under-declared beads (`out_of_scope_beads` 4,
   with the manifest) and no hunk overlap, because a landed branch already

@@ -18,8 +18,9 @@ Your job is not to describe the code. It is to keep two promises true.
 
 The README is the only document uniquely good at explaining why pact exists,
 why it is shaped the way it is, and what it deliberately refuses to do. That is
-all it should contain. It is currently ~140 lines and should stay in that
-neighbourhood.
+all it should contain, in short form: detail goes inside `<details>`
+accordions, and the full argument lives in `docs/explanation/why-pact.md`. A
+change to the reasoning is made there first, and the README's summary follows.
 
 The README must NOT contain: command syntax, flag lists, exit-code tables,
 installation steps, sample terminal output, keybindings, build commands, or
@@ -46,7 +47,8 @@ reader trusts it. Two consequences you must live by:
 
 | File | Owns |
 |---|---|
-| `README.md` | why pact exists, why each primitive is shaped this way, non-goals, provenance, the index |
+| `README.md` | the short form of why pact exists, why each primitive is shaped this way, non-goals, provenance, the index |
+| `docs/explanation/why-pact.md` | the full argument: the problem, why each primitive is shaped this way, the non-goals with their reasoning, provenance |
 | `docs/how-to/install.md` | installing, choosing a Beads backend, reading `--version` |
 | `docs/tutorials/coordinate-two-agents.md` | the first run: two agents, a claim, a refusal, a message, the audit of the run |
 | `docs/reference/cli.md` | every command, flag, exit code, `--json` shape — the contract |

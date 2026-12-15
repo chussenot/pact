@@ -425,7 +425,7 @@ What holds now: **a pact fleet shares one checkout**, so every agent's cursor is
 in the same `.pact/read/`, and `read_by` and `pact msg sent` answer honestly
 within the case pact is actually for. What no longer holds: across two machines
 they cannot. pact has never coordinated across machines
-([README](../../README.md#what-pact-deliberately-is-not)), so this narrows the
+([Why pact](why-pact.md#what-pact-deliberately-is-not)), so this narrows the
 guarantee to exactly the scope everything else in pact already had — but it is a
 narrowing, not a free move, and it is the one thing to weigh if you were relying
 on `read_by` from a second clone.

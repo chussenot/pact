@@ -6,6 +6,10 @@ audience: contributors
 
 # Experiment A on pact-bench
 
+**Result (2026-12-11, 20 runs):** throughput rose up to a cap of 4 agents and
+stopped; cap 8 sits inside cap 4's range on this coupled plan. A measurement
+only: no default was changed.
+
 Bead `pact-2bn.3`; protocol in the study's
 [§14 A — Agent scaling](../adaptive-agent-fleet-engineering.md#a--agent-scaling).
 Everything in sections 1–4 was written before the first run.

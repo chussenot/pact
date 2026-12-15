@@ -22,7 +22,7 @@ Start with the first two if pact is new to this repository:
 Then the ones for how you are running agents:
 
 - **[Fleet patterns](fleet-patterns.md)** — the one orchestrated-wave topology
-  whose benefits have been measured, and the two rules that make its record
+  whose benefits have been measured, and the three rules that make its record
   trustworthy.
 - **[Testing pact](testing.md)** — the test legs, the soak, the fault injector,
   and how to run them without waiting for CI.

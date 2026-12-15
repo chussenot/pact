@@ -84,8 +84,10 @@ unambiguous. It is still a supported build, just not a download.
 |---|---|
 | `x86_64-unknown-linux-musl` | any x86-64 Linux, including `FROM scratch` |
 | `aarch64-unknown-linux-musl` | any arm64 Linux (Graviton, Ampere, arm64 CI) |
-| `x86_64-apple-darwin` | Intel macOS |
 | `aarch64-apple-darwin` | Apple-silicon macOS |
+
+There is no Intel macOS build: GitHub retired the runner image that produced
+it. On an Intel Mac, [build from source](#build-from-source).
 
 The Linux builds are statically linked against musl, so there is no glibc
 version to match and no base image to get right. **There is no Windows build**,
@@ -103,7 +105,7 @@ so a checksum can be checked against *what built it* rather than only against
 the file next to it:
 
 ```bash
-gh attestation verify "pact-$TAG-$TARGET-$PROFILE.tar.gz" --repo chussenot/pact
+gh attestation verify "pact-$TAG-$TARGET.tar.gz" --repo chussenot/pact
 ```
 
 That answers a question `SHA256SUMS` cannot: the checksum file proves the tarball
@@ -119,7 +121,7 @@ rather than with it — [development.md](development.md) covers the task list.
 mise run install   # cargo install --path . --force with every feature
 ```
 
-That is the `full` profile above. Or manually:
+That is the feature set a release ships. Or manually:
 
 ```bash
 cargo install --path . --force --features ui,otel,mcp   # full

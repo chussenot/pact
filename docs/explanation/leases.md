@@ -13,9 +13,23 @@ nothing stops you from `git push --force` over a coworker's branch. The point
 isn't to make that impossible; it's to make coordinating cheap enough that
 agents actually do it.
 
+## Why advisory, not mandatory
+
+A lease is a claim on a path, not a lock the filesystem enforces. Coding agents
+fail in ways a mandatory lock cannot prevent: they crash mid-edit, ignore the
+tool, or edit through a channel pact never sees. A claim that expires on its own
+or can be stolen degrades to "nothing happened". A real lock degrades to a stuck
+repository nobody can unblock: it moves the failure from "two agents edited the
+same file" to "a crashed agent left a lock nobody can clear", which is worse.
+
+So the design goal is not exclusion. It is making the check cheap enough that
+agents actually do it, and making the answer honest enough to act on: who holds
+this, for how long, and what they are doing. Everything below — the TTL, the
+grace period, steal, the liveness signals — follows from that choice.
+
 ## The signal ladder: is this holder alive?
 
-Four rungs, cheapest and strongest first. Every consumer that has to decide
+Three rungs, cheapest and strongest first. Every consumer that has to decide
 whether a quiet holder is working — the exit-2 refusal, `lease sweep --suspect`,
 `pact doctor`'s fleet check — walks the same one, so they cannot disagree.
 
@@ -746,7 +760,7 @@ still 2 if any path was refused.
 array of the same element. A refusal anywhere suppresses the payload and emits the
 error object instead, so `--json` is always exactly one document.
 
-### The three states
+### The states
 
 `pact lease ls` labels every lease, and `pact ui` uses the same labels — one
 implementation, both surfaces, so the dashboard and the CLI can't disagree.
@@ -1254,7 +1268,7 @@ an existing hold's duration or trips a false double-win.
 
 ### Every event records where pact was invoked from
 
-Three fields ride on **every** event, whatever its kind:
+Five fields ride on **every** event, whatever its kind:
 
 | Field | Value |
 |---|---|
@@ -1308,7 +1322,7 @@ pact never honoured.
 is stamped only when the repository actually has linked worktrees, which is
 right for a lock file — a repo that never uses worktrees keeps byte-identical
 locks — and useless for a log, because a gated field cannot distinguish "not
-applicable" from "not recorded". These three are set in one place, the append
+applicable" from "not recorded". These are set in one place, the append
 funnel every kind passes through, so no future event kind can quietly miss
 them.
 
@@ -1385,9 +1399,3 @@ not see these files — it only looks inside `.pact/leases/`. `pact doctor`'s
 **stale wait markers** check does count them, purely for visibility: a nonzero
 count is the normal residue of a fleet that followed the protocol, not damage,
 so it warns without ever failing the check.
-
-## Why advisory, not mandatory
-
-See the FAQ in the [README](architecture.md#what-pact-deliberately-doesnt-do) — the short version is that a
-mandatory lock just moves the failure mode from "two agents edited the same
-file" to "a crashed agent left a lock nobody can clear," which is worse.

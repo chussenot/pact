@@ -303,16 +303,16 @@ part of `check` — minutes long, probabilistic, and it needs a Beads CLI. See
 
 ## Opt-in features
 
-Two features are off by default, and both are asserted to add **zero**
-dependencies — `mise run otel` and CI compare `cargo tree --edges
+Three features are off by default. Two of them, `otel` and `mcp`, are asserted
+to add **zero** dependencies — `mise run otel` and CI compare `cargo tree --edges
 normal,build,dev` with and without each of `otel`, `mcp` and `mcp,otel`, and
 require the trees to be character-for-character equal.
 
 | Feature | Adds | Built by |
 |---|---|---|
 | `ui` | `pact ui`, the ratatui dashboard (this one *does* add ratatui) | every mise task |
-| `otel` | OpenTelemetry export, hand-rolled OTLP/HTTP+JSON over `std::net` | `mise run otel`, CI |
-| `mcp` | `pact mcp serve`, hand-rolled JSON-RPC over stdio | `mise run otel`, CI |
+| `otel` | OpenTelemetry export, hand-rolled OTLP/HTTP+JSON over `std::net` | every mise task; feature pairs in `mise run otel` |
+| `mcp` | `pact mcp serve`, hand-rolled JSON-RPC over stdio | every mise task; feature pairs in `mise run otel` |
 
 The zero-dependency rule is why both are hand-written rather than built on an
 SDK: `opentelemetry-otlp` pulls tonic and tokio in every feature combination

@@ -1,6 +1,6 @@
 ---
 title: Fleet patterns
-description: How to run a fleet on pact — the orchestrated-wave topology, what it buys, and the two rules it exists to make possible.
+description: How to run a fleet on pact — the orchestrated-wave topology, what it buys, and the three rules it exists to make possible.
 audience: orchestrators
 ---
 
@@ -31,7 +31,7 @@ pact context set scheduler pre-serialized
 pact context set topology-expectation worktrees
 ```
 
-Keys are free-form. This is the starter vocabulary, and it covers the three
+Keys are free-form. This is the starter vocabulary, and it covers the
 things an auditor most often has to guess:
 
 | Key | Values | What it stops a reader inferring |
