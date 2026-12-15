@@ -112,7 +112,7 @@ check name to appear in `docs/reference/tui.md`. After a user-visible change, us
 `docs-curator` agent in `.claude/agents/` rather than editing docs ad hoc — it
 holds the placement rules and the reasons behind them.
 
-<!-- pact:begin hash:56cd2cb1 -->
+<!-- pact:begin hash:ee214b4e -->
 ## pact coordination protocol
 
 Claude Code loads this file, not `AGENTS.md`, so the protocol is imported
