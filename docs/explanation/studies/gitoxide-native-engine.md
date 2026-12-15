@@ -621,7 +621,16 @@ performance.md already records why.
 | B3 | Experiment 4 | L4 on that workload |
 | B4 | a recommendation in `pact plan ready` | only after B3, and only as a recommendation with its reason shown |
 
-B1 is tracked as recount `recount-e16.4`; B2 and B3 as pact `pact-efb`. B4 has no
+**Status, 2026-12-15.** B1 is done (recount `recount-e16.4`): the figures
+reproduce the prototype on the 41 runs. B2 passes: on workload v3 a dry-run
+merge predicts the six seeded textual conflicts and misses the two semantic
+pairs. B3 was redesigned before any run, because a conflicting merge attempt
+costs 0.03 s and order removes no conflict; the experiment that replaced it (a
+worker merging the mainline before it commits) reached L4 on that workload. See
+[Experiment E](adaptive-agent-fleet-engineering/experiment-e.md). B4 stays
+closed.
+
+B1 was tracked as recount `recount-e16.4`; B2 and B3 as pact `pact-efb`. B4 has no
 bead and gets one only if B3 passes.
 
 Nothing in B acts automatically, and nothing in B needs `gix`. If B3 passes and

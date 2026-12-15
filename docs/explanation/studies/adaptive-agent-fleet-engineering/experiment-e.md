@@ -117,3 +117,85 @@ on this workload. **Rejection**: overlapping ranges, or fewer verified tasks.
 - **A scripted rehearsal already shows the mechanism**: with reference
   solutions and no model, the control arm needed four reworks and the treatment
   arm none. Scripts do not misread a conflict; agents may.
+
+## Results, 2026-12-15
+
+Run 11:06–11:28 CET as planned: the dry run `pb-e00`, then `pb-e01` to
+`pb-e10`. No run was excluded. Every run landed 12 of 12 beads verified. Cost
+$36.67 ($3.35 for the dry run, $17.44 control, $15.87 treatment). The records
+are in pact-bench under `runs/pb-e*`.
+
+`recount experiment … --by worker-sync --metric
+run.time_to_last_verified_merge --better lower`:
+
+| | Control (`none`) | Treatment (`before-commit`) |
+|---|---|---|
+| Runs | 5 | 5 |
+| Makespan, median (range) | **120.2 s** (118.0–129.3) | **108.1 s** (90.0–111.2) |
+| Verified tasks | 12 (12–12) | 12 (12–12) |
+| First-pass verification rate | 0.857 (0.857–0.857) | 0.857 (0.857–0.857) |
+| Output tokens per verified task | 1866 (1817–1884) | 1854 (1807–1910) |
+| Failed landings per run | 6 to 7 | 4 to 5 |
+| Cost per run | $3.35 to $3.57 | $3.07 to $3.24 |
+
+Verdict `difference`, favouring treatment; no guardrail worse; level **L4 on
+this workload**. The ranges do not overlap: the slowest treatment run (111.2 s)
+is faster than the fastest control run (118.0 s). The median is 10% lower.
+
+**The mechanism, per bead.** The effect is on the registry beads, as intended:
+
+| First attempts of the four registry beads, over 5 runs | Control | Treatment |
+|---|---|---|
+| Landed | 5 of 20 | 12 of 20 |
+| Failed, with an earlier peer committed but not yet landed | 10 | 5 |
+| Failed, although every earlier peer had landed | 5 | 3 |
+
+**The practice helps and does not close the gap.** The scripted rehearsal
+predicted no failed registry landing under treatment; real workers still failed
+8 of 20. Five of those eight are a window the check cannot see: the previous
+holder of the file had committed and released, and had not landed yet, so
+`git log HEAD..xb-main` was empty when the worker looked. The lease handed over
+the file before the mainline had the change. The other three failed with every
+earlier peer landed; the logs were not read closely enough to say whether the
+worker skipped the step or the mainline moved between its check and its
+commit.
+
+**The semantic pairs behaved as stated in advance**: each failed once per run
+in both arms (2 failed landings per run, 10 of 10 runs), and was repaired by a
+rework. Neither a dry-run merge nor a sync before commit sees them. Only the
+verify step did.
+
+**Not what was predicted**: output tokens per task did not rise under
+treatment. The extra merge and verify were offset by fewer reworks.
+
+### What this supports, and what it does not
+
+- **Supported, on this workload**: asking workers to merge the mainline before
+  they commit shortens a run that contains textual conflicts, at no cost in
+  verified tasks or tokens.
+- **Not supported**: any claim about ordering ready branches. That experiment
+  was not run, for the reasons at the top of this page.
+- **Not shown**: how much this matters on ordinary work. The workload was built
+  so that a third of its beads conflict. Where the plan declares its files,
+  `pact plan lint` refuses the overlap before any agent starts.
+- **Not shown**: anything about gitoxide. Every signal here came from `git`.
+
+### What follows
+
+- **Gate B3 of the gitoxide study passes for this practice**, not for the
+  merge-order recommendation it was written for. Gate B4 (a recommendation in
+  `pact plan ready`) stays closed: nothing here tests it.
+- **A candidate for the protocol block**: "in a worktree fleet, merge the
+  mainline into your branch before your final commit if it moved". It is one
+  sentence of guidance to agents, L4 on one workload built to contain the
+  problem. Promotion is the maintainer's decision and is not made here.
+- **The remaining window points at pact, not at agents.** A lease released at
+  commit hands the file to the next agent before the change has landed. Two
+  possible answers, neither tested: the next holder is told the last holder's
+  branch is unlanded (pact knows the branch from the `released` row), or the
+  sync step merges that branch and not only the mainline.
+- **recount's branch figures read the resolved state.** On these runs
+  `branches` reports the four under-declared beads (`out_of_scope_beads` 4,
+  with the manifest) and no hunk overlap, because a landed branch already
+  contains the merge that resolved it. The conflicts themselves are visible as
+  failed landings in the ledger, not in the landed trees.
