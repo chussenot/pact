@@ -90,3 +90,79 @@ One dry run of arm 2 (`pb-f00`), not analysed. Then ten runs, alternating: arm
 - **The semantic pairs are untouched by either arm**, as before.
 - **Same workload as Experiment E**, built to contain the problem. A result
   says what helps when leases hand over a contended file between worktrees.
+
+## Results, 2026-12-15
+
+Dry run `pb-f00`, then `pb-f01` to `pb-f10`. **Seven runs were excluded and
+rerun.** The first `pb-f04` to `pb-f10` (11:37–12:03 UTC) ran into the worker
+account's usage limit: their logs end "You've hit your 5-hour limit", and from
+`pb-f05` on not even the filler beads landed. That is a harness failure under
+the exclusion rule. They were set aside unanalysed and the seven runs were made
+again at 13:10–13:24 UTC with the same harness, binaries and alternation. The
+ten runs below each landed 12 of 12 beads verified.
+
+**Cost is not usable per arm.** The cost query attributes spend by run id, so
+the rerun figures include the excluded attempts'. Total for everything with a
+`pb-f` id: about $51, plus the dry run, whose cost was not recorded (its
+binaries were built without telemetry; rebuilt before `pb-f01`).
+
+### Q2: naming the branch in the warning — not supported
+
+`recount experiment … --by pact-build --metric
+run.time_to_last_verified_merge --better lower`:
+
+| | Arm 1, `83c949a` | Arm 2, `93fcc36` (names the branch) |
+|---|---|---|
+| Runs | 5 | 5 |
+| Makespan, median (range) | 105.9 s (84.2–126.1) | 102.1 s (79.4–117.6) |
+| Verified tasks | 12 (12–12) | 12 (12–12) |
+| Output tokens per verified task | 1902 (1595–2017) | 2001 (1628–2075) |
+| Registry first attempts landed | **12 of 20** | **9 of 20** |
+| Failed registry landings, 5 runs | 16 | 18 |
+
+Verdict `no-difference-found`; the ranges overlap; level L2. The deciding
+secondary measure points the other way.
+
+The change did what it was built to do and that did not help:
+
+| First attempts on the registry file | Arm 1 | Arm 2 |
+|---|---|---|
+| Warning fired | 14, of which 6 landed | 15, of which 4 landed |
+| Merged a peer's branch | 0 | **15, of which 4 landed** |
+| Merged the shared branch | 7, of which 7 landed | 4, of which 4 landed |
+
+Every warned worker in arm 2 followed the new advice. Eleven of those fifteen
+still failed to land. The cost named in advance is the likely reason, and it is
+not verified branch by branch: the branch a worker merged was itself often
+about to fail its landing and be reworked, so the worker had built on a state
+that never reached the shared branch. Merging the shared branch, by contrast,
+landed 11 times out of 11 across both arms.
+
+**The change is reverted** (the commit after this page's). The warning keeps
+its general advice. The window between a release and a landing stays open, and
+this experiment says the fix is not on the reader's side. What remains
+untested is on the releaser's side: a file not handed over until the change
+that was made under the lease has landed.
+
+### Q1: the sentence as the protocol block words it — holds, at L2
+
+Arm 1 is the protocol block alone: no sync step in the prompt. Against
+Experiment E, which is a comparison across experiments and prompts:
+
+| | E control | E treatment (prompted) | F arm 1 (block only) |
+|---|---|---|---|
+| Makespan, median (range) | 120.2 s (118.0–129.3) | 108.1 s (90.0–111.2) | 105.9 s (84.2–126.1) |
+| Registry first attempts landed | 5 of 20 | 12 of 20 | 12 of 20 |
+
+The prediction (more than 5 of 20) holds, and the block's wording does as well
+as the explicit prompt on first-try landings. The makespan range is wider than
+either of E's arms and overlaps E's control, so nothing is claimed on time.
+Seven of the twenty workers merged the shared branch; all seven landed.
+
+### What this changes
+
+- **Nothing in pact.** The sentence promoted after Experiment E stays as
+  worded. The warning stays as it was.
+- **A rule for this kind of advice**: tell an agent to merge what has landed,
+  not what a peer has only committed.
+- **Not shown**: anything on a workload that was not built to conflict.
