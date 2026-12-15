@@ -70,6 +70,15 @@ oldest-ready-first run (192.6 s at the least). This is the same workload on the
 same day, so it shows the effect repeating, not generalising. A check on an
 unrelated fleet is still owed.
 
+**Looked for on 2026-12-15, not found** (`pact-2th`). Ten repositories on the
+maintainer's machine carry a pact ledger. One other than pact has a stored
+plan: a four-bead diamond (one root, two beads on it, one on both). On that
+shape the two rules dispatch the same beads in the same order at every cap:
+the only moment with a choice offers two beads of equal remaining chain. No
+existing ledger can run this check. It needs a fleet whose plan has chains of
+unequal length and more ready beads than slots, which so far only pact-bench
+has. The check stays owed.
+
 ## 6. Decision
 
 **Promoted, 2026-12-11, by the maintainer.** Of three options put to him
